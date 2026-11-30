@@ -1,0 +1,142 @@
+# academic-ingest-app
+
+A mobile-friendly web portal for staging the inputs to Chris's weekly
+**Academic Ingest** process (the "KIDS: acad & rec" claude.ai Project
+workflow - Workflow Spec v5.0). Chris uploads newsletters, teacher
+app-post screenshots, homework scans, report cards, benchmark reports,
+and one-off forms as they arrive through the week, tags each with which
+child and what kind it is, then marks the batch "ready." A Claude Code
+session later reads the ready batch and does the actual drafting
+(changelog, position maps, weekly plan sheets) - **this app only stages
+and tags files; it never does that drafting itself.**
+
+The full process this app feeds is documented in the vault at
+`APP TEMPLATES/academic-ingest/Academic Ingest Process.md` (§6 covers the
+automation assessment this app is the first step of). If you are an AI
+coding assistant picking this repo up with no memory of prior sessions,
+this file plus [`AGENTS.md`](AGENTS.md) are meant to be everything you
+need to work on the app itself.
+
+## Architecture
+
+- **One file, no build step.** `index.html` is the entire app: HTML + CSS
+  + vanilla JS inline. Same pattern as `ignite-trip-app`,
+  `missionbudget01`, and `budget-ingest-app` - see
+  `APP TEMPLATES/family-web-app/TEMPLATE_PROCESS.md` in the vault for the
+  reusable process this is built on. This app deviates from that process
+  in one deliberate way - see **Access control** below.
+- **One batch at a time**, same shape as `budget-ingest-app`'s "pull."
+  `STATE.batch` holds the in-progress intake - files get picked, tagged
+  (which child, what kind), uploaded one at a time, then the whole batch
+  is marked "ready" for a Claude Code session to pick up. "Start over"
+  deletes the batch's files from Storage (so nothing billable lingers)
+  and clears the metadata - only do this after a Claude Code session has
+  actually consumed the batch.
+- **Realtime Database for metadata, Cloud Storage for the actual files.**
+  Dedicated Firebase project `academic-ingest-app` (not the shared
+  `mcdonald-dashboard-01` / `mcdonald-budget-01` projects). Metadata lives
+  at `academic/ingest/current` in the Realtime Database; file bytes live
+  under `academic/<batch>/<fileId>-<name>` in Cloud Storage.
+- **Hosting is GitHub Pages.**
+
+## Access control (read this before touching Firebase rules)
+
+Every other app in this family (`ignite-trip-app`, `missionbudget01`,
+`budget-ingest-app`, the dashboards) uses **open** Realtime Database
+rules (`sessions/` or `budget/` readable/writable by anyone with the
+path, no sign-in) - fine for trip planning or bank-transaction staging.
+This app is different on purpose: the uploads can include Isaiah's and
+Lily's actual **education records** (report cards, benchmark/screener
+scores, conference forms) - not something to leave openly readable.
+
+So this app requires **Google Sign-In** (Firebase Auth), and both the
+Realtime Database rules and the Storage rules are restricted to specific
+UIDs, not left open. See `database.rules.json` and `storage.rules` -
+don't loosen either back to the family's usual open pattern. If a rules
+change ever seems to require that, stop and ask Chris first.
+
+**Cloud Storage requires the Blaze (pay-as-you-go) billing plan** on the
+Firebase project as of late 2024 - see
+<https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024>.
+Chris added billing to this project himself when it was set up (an AI
+assistant can't enter payment details). Realistic cost for personal file
+volumes should be near $0/month on Blaze's free-tier allowances, but
+don't assume that's still true without checking if usage patterns change
+a lot (e.g. very large or very frequent scans).
+
+## Setup
+
+(Already done once, recorded here so it isn't redone by accident - see
+`APP TEMPLATES/family-web-app/TEMPLATE_PROCESS.md` §E for the general
+version of this sequence.)
+
+1. `firebase projects:create academic-ingest-app`
+2. `firebase init database` - the one interactive step (region picker).
+3. `firebase init storage` (same project).
+4. Enable **Google Sign-In** under Firebase Console -> Authentication ->
+   Sign-in method - this one toggle can't be scripted.
+5. Chris adds a billing account to the project (Blaze plan) - see **Access
+   control** above.
+6. Deploy phase-1 rules (`auth != null` on both Database and Storage),
+   have Chris sign in once through the deployed app, read his UID from
+   Authentication -> Users, then tighten `database.rules.json` and
+   `storage.rules` to that UID (and anyone else Chris names) and
+   redeploy.
+7. `firebase apps:create WEB "Academic Ingest" --project academic-ingest-app`
+   then `firebase apps:sdkconfig WEB <App ID> --project academic-ingest-app`
+   - paste the printed config over the `_config` block in the FB module.
+8. Publish the repo (public, GitHub Pages needs that on the free plan) and
+   enable Pages - confirm with Chris first, same as every other app here.
+
+## What this app does and doesn't do
+
+**Does:**
+- Lets Chris pick any number of files at once (PDF, PPTX, images - a
+  phone photo included) and tag each with a child (`ISAIAH` / `LILY` /
+  `BOTH`) and a kind (newsletter, teacher app post, homework scan, report
+  card/conference form, benchmark/screener, form/letter, other) before
+  it's uploaded.
+- Uploads each tagged file to Cloud Storage and records its metadata
+  (name, size, path, child, type, note) in the Realtime Database, synced
+  live the same way every other app in this family syncs.
+- Lets Chris remove a staged file (deletes it from Storage too) before
+  marking the batch ready.
+- Marks a batch "ready" (a flag a Claude Code session checks for) and
+  "starts over" (clears the batch and deletes its files) once that
+  session has consumed it.
+
+**Does not do (by design, v1):**
+- **Any of the actual ingest reasoning.** Standards mapping, the
+  Standing Snapshot, "if you only do one," divergence flags, the
+  changelog/position-map/weekly-plan-sheet drafting - all of that is
+  judgment work that stays with a Claude Code (or claude.ai Project)
+  session reading the staged batch, per Workflow Spec v5.0's "ask, don't
+  guess" discipline. This app does not call any AI model itself. See the
+  vault doc's §6.3/§6.4 for why that boundary is deliberate, and the
+  "Which automation shape" decision recorded in that page's Captured
+  section (2026-11-30).
+- **Reading the staged batch back out.** The Claude-Code-side script that
+  pulls a ready batch's files out of Storage/Database (likely via a
+  Firebase Admin SDK service account, so it isn't bound by the same
+  per-UID rules as the browser app) is not built yet - see
+  `academic-ingest-ops`'s own README/AGENTS for where that lands.
+- **Cross-batch history.** Like `budget-ingest-app`, there's only ever
+  one current batch. Nothing here keeps a record of past batches once
+  "Start over" clears one.
+
+## Known limitations
+
+- No offline queue for uploads - if the network drops mid-upload, that
+  file's "Add to batch" has to be retried once it's back.
+- No duplicate-file detection - uploading the same newsletter twice
+  creates two staged entries; remove the wrong one by hand.
+- Google Sign-In only - no email/password fallback, no anonymous access.
+
+## Known app slugs and projects (cross-reference)
+
+See `APP TEMPLATES/family-web-app/TEMPLATE_PROCESS.md` §4 in the vault for
+the full table across every app in this family. This app's row:
+
+| App | Firebase project | Path | Access |
+|---|---|---|---|
+| `academic-ingest-app` | `academic-ingest-app` | `academic/ingest/current` (DB), `academic/*` (Storage) | Google Sign-In, UID-restricted (not open) |
