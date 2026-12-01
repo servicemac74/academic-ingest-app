@@ -56,7 +56,12 @@ to find it.
    metadata and the actual Storage object from drifting apart. If the
    file is in the *wrong child's* batch, same fix: remove and re-upload
    via the other child's tab - there's no "move to the other child"
-   action either.
+   action either. **`removeStagedFile` must reset `status`/`readyAt` back
+   to `'staging'`/`null` if it empties a `'ready'` batch** (fixed
+   2026-12-01 - a real bug Chris hit in production: removing every staged
+   file one at a time left a batch stuck showing "Ready for Claude" with
+   zero files in it, since `markReady()` only guards *entering* that
+   state, nothing previously undid it). Don't remove that guard.
 9. **`startOver()` deletes every staged file from Storage for the active
    child only.** Don't call it (or wire a button to it) anywhere except
    the explicit "Start over" action with its confirm() - this is the one

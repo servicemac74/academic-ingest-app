@@ -358,6 +358,12 @@ function removeStagedFile(fileId){
   var f = b.files[idx];
   FB.deleteFile(f.storagePath).catch(function(){});
   b.files.splice(idx,1);
+  // Removing the last staged file from an already-"ready" batch must not
+  // leave it stuck "ready" with nothing in it (real bug found 2026-12-01 -
+  // Chris saw "Ready for Claude" with Staged files (0) showing at the same
+  // time). markReady() guards against creating this state, but nothing
+  // undid it once a ready batch's files were removed one at a time.
+  if (!b.files.length && b.status==='ready'){ b.status='staging'; b.readyAt=null; }
   saveLocal(); FB.scheduleWrite(child); render();
 }
 
