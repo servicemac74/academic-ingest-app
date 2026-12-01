@@ -23,16 +23,18 @@ to find it.
 4. **The `savedAt` guard (`_lastSavedAt`) stops a device from echoing its
    own write back to itself.** Don't remove it when touching the sync
    listener.
-5. **Firebase is additive for the UI shell, but this app cannot function
-   signed-out.** Unlike the rest of the family, this app's whole point
-   (uploading to Storage, syncing staged metadata) requires
-   authentication - there's no useful localStorage-only mode. Don't
-   "simplify" by making the auth gate skippable.
-6. **Do not loosen `database.rules.json` or `storage.rules` back to the
-   family's usual open (`".read": true, ".write": true`) pattern.** This
-   app is deliberately the one exception - see README.md "Access
-   control." If a change seems to require opening the rules, stop and
-   ask Chris first.
+5. **No auth gate.** This app briefly had one (Google Sign-In, UID-
+   restricted rules) and Chris deliberately reverted it the same day,
+   before ever using the auth'd version - see README.md "Access
+   control" for the exact reasoning and his own words on it. Don't
+   re-add a sign-in requirement on your own judgment; if the data this
+   app handles changes in a way that makes the open-rules trade-off feel
+   wrong, raise it with Chris rather than silently rebuilding auth.
+6. **`database.rules.json` / `storage.rules` are open** (`".read": true,
+   ".write": true` / `allow read, write: if true`), same pattern as the
+   rest of the family. This matches README.md "Access control" - don't
+   "harden" it back to auth-restricted without Chris asking first,
+   symmetrically with rule 5 above.
 7. **Any change to the shape of `STATE.batch` or its `files` entries**
    requires, together, in the same change: a `SCHEMA_VERSION` bump, a
    migration function if old-shaped data could still be live in Firebase,

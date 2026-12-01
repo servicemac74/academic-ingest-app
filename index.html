@@ -22,8 +22,6 @@ h1{font-size:17px; margin:0;}
 .sync-dot[data-state="synced"]{background:var(--synced-c);}
 .sync-dot[data-state="syncing"]{background:var(--syncing-c);}
 .sync-dot[data-state="offline"]{background:var(--offline-c);}
-.whoami{font-size:11px; color:var(--muted); display:flex; align-items:center; gap:8px;}
-.whoami button{font-size:11px; padding:3px 8px;}
 main{padding:14px; max-width:720px; margin:0 auto;}
 .card{background:#fff; border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:14px;}
 .card h2{font-size:14px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted);}
@@ -58,28 +56,13 @@ select, .freetext, input[type=text]{font-size:14px; padding:6px 8px; border-radi
 .update-banner{position:fixed; left:12px; right:12px; bottom:70px; z-index:500; background:var(--warn-bg); color:var(--warn-ink); border:1px solid var(--warn-border); border-radius:10px; padding:12px 16px; font-size:14px; font-weight:600; text-align:center; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,0.15);}
 #staleBlock{position:fixed; inset:0; z-index:1000; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; padding:20px;}
 .stale-block-card{background:#fff; border-radius:10px; padding:20px; max-width:360px; text-align:center;}
-#authGate{position:fixed; inset:0; z-index:900; background:var(--paper); display:flex; align-items:center; justify-content:center; padding:20px;}
-.auth-card{background:#fff; border:1px solid var(--border); border-radius:10px; padding:28px; max-width:360px; text-align:center;}
-.auth-card h2{font-size:16px; margin:0 0 12px; text-transform:none; color:var(--ink);}
-.auth-card p{font-size:13px; color:var(--muted); margin:0 0 16px;}
 .progress-row{display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted);}
 </style>
 </head>
 <body>
-<div id="authGate" style="display:none;">
-  <div class="auth-card">
-    <h2>Academic Ingest</h2>
-    <p>Sign in with the Google account you use for this family's apps. Only approved accounts can read or write here.</p>
-    <button class="primary" id="btnSignIn">Sign in with Google</button>
-    <p id="authError" style="color:#9B2020; display:none; margin-top:12px;"></p>
-  </div>
-</div>
 <header>
   <h1>Academic Ingest</h1>
-  <div style="display:flex; align-items:center; gap:14px;">
-    <div class="whoami" id="whoami" style="display:none;"><span id="whoamiEmail"></span><button id="btnSignOut">Sign out</button></div>
-    <div class="sync-badge"><span class="sync-dot" id="syncBadge" data-state="offline"></span><span id="syncLabel">offline</span></div>
-  </div>
+  <div class="sync-badge"><span class="sync-dot" id="syncBadge" data-state="offline"></span><span id="syncLabel">offline</span></div>
 </header>
 <main id="main"></main>
 
@@ -117,7 +100,6 @@ select, .freetext, input[type=text]{font-size:14px; padding:6px 8px; border-radi
 var SCHEMA_VERSION = 1;
 var STATE = { batch: null };
 var PENDING_FILES = []; // transient, never saved - files picked but not yet tagged+uploaded
-var CURRENT_USER = null;
 
 var CHILD_LABELS = { ISAIAH: 'Isaiah (Gr. 2, Scheiwe)', LILY: 'Lily (K, Apodaca)', BOTH: 'Both / whole class' };
 var TYPE_LABELS = {
@@ -287,14 +269,21 @@ document.getElementById('btnReady').addEventListener('click', markReady);
 document.getElementById('btnReset').addEventListener('click', startOver);
 
 // ============================================================================
-// FIREBASE SYNC + AUTH MODULE
+// FIREBASE SYNC MODULE
 // Dedicated project (academic-ingest-app), isolated from the shared
-// mcdonald-dashboard-01 / mcdonald-budget-01 projects on purpose - these
-// uploads can include the kids' education records (report cards, benchmark
-// scores), so this project uses real access control: Google Sign-In +
-// Realtime Database / Storage rules restricted to specific UIDs, not the
-// open sessions/ pattern every other app in this family uses. See README.md
-// "Access control" before loosening these rules.
+// mcdonald-dashboard-01 / mcdonald-budget-01 projects, but - as of
+// 2026-11-30 - using the same OPEN database/storage rules pattern as the
+// rest of the family (sessions/-style: readable/writable by anyone with
+// the path, no sign-in). This app originally shipped with Google
+// Sign-In + UID-restricted rules, since uploads here can include the
+// kids' actual education records (report cards, benchmark scores) - a
+// real privacy trade-off the open pattern doesn't have. Chris
+// deliberately reverted that (2026-11-30: "if that is just an arbitrary
+// requirement that we set, it's not something that I meant to stand
+// by") to remove the friction of the console sign-in-provider toggle.
+// See README.md "Access control" for the full history before changing
+// this again in either direction - don't silently re-add auth, and
+// don't assume the open rules were an oversight.
 //
 // Rules carried forward from the rest of the family, do not strip when
 // touching this: the _fbArr() array normalizer, the savedAt echo guard,
@@ -355,6 +344,13 @@ var FB = (function(){
     if (!_storage || !path) return Promise.resolve();
     return _storage.ref().child(path).delete();
   }
+  function init(){
+    try{
+      if (typeof firebase==='undefined' || !firebase.app){ _setStatus('offline','offline'); return; }
+      firebase.initializeApp(_config);
+      _initData();
+    } catch(e){ _setStatus('offline','offline'); }
+  }
   function _initData(){
     _db = firebase.database(); _storage = firebase.storage();
     _ref = _db.ref('academic/ingest/current');
@@ -380,42 +376,9 @@ var FB = (function(){
       }
     }).catch(function(){ _setStatus('offline','offline'); });
   }
-  function signIn(){
-    document.getElementById('authError').style.display='none';
-    var provider = new firebase.auth.GoogleAuthProvider();
-    return firebase.auth().signInWithPopup(provider).catch(function(err){
-      var el = document.getElementById('authError'); el.textContent = 'Sign-in failed: ' + err.message; el.style.display='block';
-    });
-  }
-  function signOut(){ return firebase.auth().signOut(); }
-  function _showAuthGate(show){
-    document.getElementById('authGate').style.display = show ? 'flex' : 'none';
-    document.getElementById('main').style.display = show ? 'none' : '';
-  }
-  function init(){
-    try{
-      if (typeof firebase==='undefined' || !firebase.app){ _setStatus('offline','offline'); return; }
-      firebase.initializeApp(_config);
-      firebase.auth().onAuthStateChanged(function(user){
-        CURRENT_USER = user;
-        if (user){
-          _showAuthGate(false);
-          document.getElementById('whoami').style.display='flex';
-          document.getElementById('whoamiEmail').textContent = user.email;
-          if (!_initialized) _initData();
-        } else {
-          _showAuthGate(true);
-          document.getElementById('whoami').style.display='none';
-          _setStatus('offline','signed out');
-        }
-      });
-    } catch(e){ _setStatus('offline','offline'); }
-  }
   if (document.readyState==='loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init,100);
-  return { scheduleWrite: scheduleWrite, uploadFile: uploadFile, deleteFile: deleteFile, signIn: signIn, signOut: signOut };
+  return { scheduleWrite: scheduleWrite, uploadFile: uploadFile, deleteFile: deleteFile };
 })();
-document.getElementById('btnSignIn').addEventListener('click', function(){ FB.signIn(); });
-document.getElementById('btnSignOut').addEventListener('click', function(){ FB.signOut(); });
 
 // ---------------- update-check banner (same pattern as the rest of the family) ----------------
 (function(){
@@ -444,7 +407,5 @@ render();
 </script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
-</body>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script></body>
 </html>

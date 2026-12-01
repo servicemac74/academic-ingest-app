@@ -41,28 +41,46 @@ need to work on the app itself.
 
 ## Access control (read this before touching Firebase rules)
 
-Every other app in this family (`ignite-trip-app`, `missionbudget01`,
-`budget-ingest-app`, the dashboards) uses **open** Realtime Database
-rules (`sessions/` or `budget/` readable/writable by anyone with the
-path, no sign-in) - fine for trip planning or bank-transaction staging.
-This app is different on purpose: the uploads can include Isaiah's and
-Lily's actual **education records** (report cards, benchmark/screener
-scores, conference forms) - not something to leave openly readable.
+**Current state (2026-11-30): open rules, same as the rest of the
+family.** `database.rules.json` and `storage.rules` allow read/write to
+anyone with the path - no sign-in, matching `ignite-trip-app`,
+`missionbudget01`, `budget-ingest-app`, and the dashboards.
 
-So this app requires **Google Sign-In** (Firebase Auth), and both the
-Realtime Database rules and the Storage rules are restricted to specific
-UIDs, not left open. See `database.rules.json` and `storage.rules` -
-don't loosen either back to the family's usual open pattern. If a rules
-change ever seems to require that, stop and ask Chris first.
+This was a deliberate reversal, not an oversight - read the history
+before changing it again in either direction:
+
+1. **First built with real access control.** The uploads here can
+   include Isaiah's and Lily's actual education records (report cards,
+   benchmark/screener scores, conference forms), which the family's
+   usual open pattern doesn't protect. Chris explicitly chose "add real
+   access control" over "reuse the open pattern" when asked. The app
+   shipped with Google Sign-In (Firebase Auth) and UID-restricted rules.
+2. **Reverted same day, before Chris ever signed in once.** Chris:
+   *"I'm not enabling authentication right now, so if that is just an
+   arbitrary requirement that we set, it's not something that I meant to
+   stand by."* Told explicitly that the only alternative to *some*
+   Firebase Auth provider being enabled (even a bare minimum one) was the
+   open-rules pattern, with the trade-off restated plainly, he chose open
+   rules so the app could actually be used without a console step first.
+3. **So:** the privacy trade-off (anyone with the Firebase path can read
+   whatever's staged - including real education records - while it sits
+   there before a Claude Code session reads it) is a known, deliberate
+   choice, current as of 2026-11-30, not a gap to silently "fix." If this
+   app starts handling something that makes that trade-off feel wrong in
+   practice, raise it with Chris rather than re-adding auth unasked - the
+   code for Google Sign-In + Auth is gone from `index.html` now (see git
+   history), not just disabled, so re-adding it is a real rebuild, not a
+   toggle.
 
 **Cloud Storage requires the Blaze (pay-as-you-go) billing plan** on the
 Firebase project as of late 2024 - see
-<https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024>.
-Chris added billing to this project himself when it was set up (an AI
-assistant can't enter payment details). Realistic cost for personal file
-volumes should be near $0/month on Blaze's free-tier allowances, but
-don't assume that's still true without checking if usage patterns change
-a lot (e.g. very large or very frequent scans).
+<https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024>,
+independent of the auth question above. Chris still needs to add billing
+himself before Storage uploads will actually work (an AI assistant can't
+enter payment details) - not yet done as of this revert. Realistic cost
+for personal file volumes should be near $0/month on Blaze's free-tier
+allowances, but don't assume that's still true without checking if usage
+patterns change a lot (e.g. very large or very frequent scans).
 
 ## Setup
 
@@ -72,21 +90,21 @@ version of this sequence.)
 
 1. `firebase projects:create academic-ingest-app`
 2. `firebase init database` - the one interactive step (region picker).
-3. `firebase init storage` (same project).
-4. Enable **Google Sign-In** under Firebase Console -> Authentication ->
-   Sign-in method - this one toggle can't be scripted.
-5. Chris adds a billing account to the project (Blaze plan) - see **Access
-   control** above.
-6. Deploy phase-1 rules (`auth != null` on both Database and Storage),
-   have Chris sign in once through the deployed app, read his UID from
-   Authentication -> Users, then tighten `database.rules.json` and
-   `storage.rules` to that UID (and anyone else Chris names) and
-   redeploy.
-7. `firebase apps:create WEB "Academic Ingest" --project academic-ingest-app`
+3. `firebase init storage` (same project) - Storage itself has to be
+   switched on first at console.firebase.google.com/project/<id>/storage
+   ("Get Started"), which is also where the Blaze (pay-as-you-go) upgrade
+   prompt appears - see **Access control** above. Chris does this part.
+4. `firebase deploy --only database,storage` - pushes `database.rules.json`
+   / `storage.rules` (currently the open pattern - see **Access control**).
+5. `firebase apps:create WEB "Academic Ingest" --project academic-ingest-app`
    then `firebase apps:sdkconfig WEB <App ID> --project academic-ingest-app`
    - paste the printed config over the `_config` block in the FB module.
-8. Publish the repo (public, GitHub Pages needs that on the free plan) and
+6. Publish the repo (public, GitHub Pages needs that on the free plan) and
    enable Pages - confirm with Chris first, same as every other app here.
+
+(An earlier version of this list had Google Sign-In and UID-restricted
+rules as steps 4-6; that approach was built, then deliberately reverted
+same day - see **Access control** above for why, before redoing it.)
 
 ## What this app does and doesn't do
 
@@ -130,7 +148,9 @@ version of this sequence.)
   file's "Add to batch" has to be retried once it's back.
 - No duplicate-file detection - uploading the same newsletter twice
   creates two staged entries; remove the wrong one by hand.
-- Google Sign-In only - no email/password fallback, no anonymous access.
+- **No access control at all** - open Firebase rules, no sign-in. See
+  **Access control** above for why this is the current, deliberate
+  state, not an oversight.
 
 ## Known app slugs and projects (cross-reference)
 
@@ -139,4 +159,4 @@ the full table across every app in this family. This app's row:
 
 | App | Firebase project | Path | Access |
 |---|---|---|---|
-| `academic-ingest-app` | `academic-ingest-app` | `academic/ingest/current` (DB), `academic/*` (Storage) | Google Sign-In, UID-restricted (not open) |
+| `academic-ingest-app` | `academic-ingest-app` | `academic/ingest/current` (DB), `academic/*` (Storage) | Open (see **Access control** for history) |
