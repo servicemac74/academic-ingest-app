@@ -172,6 +172,24 @@ same day - see **Access control** above for why, before redoing it.)
   one current batch per child. Nothing here keeps a record of past
   batches once "Start over" clears one.
 
+## Fields before file (v3.1, 2026-12-01, Chris's request)
+
+Originally, `PENDING_FILES` only got an entry via the file picker's
+`change` event - so tagging (Floor, date, URL, note) was gated behind
+picking a file first, even though an Enrichment upload is often
+"I have a link and a note, the screenshot comes later." Chris flagged
+this on mobile specifically: picking a file first, then being asked
+whether it's Ingest or Enrichment, felt backwards for the URL-first
+case. Fixed with a second entry point: "+ Add item without a file yet"
+(`addBlankPending()`) pushes a `{file:null, ...}` entry, and
+`renderPending()` shows a file-attach `<input>` either way (blank-state
+messaging when `file` is `null`, filename/size when it's set) alongside
+the same Floor/date/URL-or-type/note fields regardless of whether a file
+is attached yet. `uploadPendingFile()` still requires a file before it
+will actually upload (`canUpload = !!p.file && ...`) - this didn't
+change the "link + screenshot together" design from v3, just the order
+you're allowed to fill things in.
+
 ## Mobile upload (read before assuming it "just works")
 
 The file input (`<input type="file" multiple accept="...">`) deliberately
