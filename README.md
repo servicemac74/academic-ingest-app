@@ -133,14 +133,49 @@ same day - see **Access control** above for why, before redoing it.)
   vault doc's §6.3/§6.4 for why that boundary is deliberate, and the
   "Which automation shape" decision recorded in that page's Captured
   section (2026-11-30).
-- **Reading the staged batch back out.** The Claude-Code-side script that
-  pulls a ready batch's files out of Storage/Database (likely via a
-  Firebase Admin SDK service account, so it isn't bound by the same
-  per-UID rules as the browser app) is not built yet - see
-  `academic-ingest-ops`'s own README/AGENTS for where that lands.
+- **Reading the staged batch back out, and cleaning up after.** The
+  Claude-Code-side script that pulls a ready batch's files out of
+  Storage/Database, saves them somewhere durable, and only then deletes
+  them from Storage (confirmed-download-before-delete, never blind) -
+  see `academic-ingest-ops`'s own README/AGENTS for where that lands.
+  Since the rules are open (no auth - see **Access control**), this
+  script is a plain Node script against Firebase's REST API, no service
+  account needed.
 - **Cross-batch history.** Like `budget-ingest-app`, there's only ever
   one current batch. Nothing here keeps a record of past batches once
   "Start over" clears one.
+
+## Mobile upload (read before assuming it "just works")
+
+The file input (`<input type="file" multiple accept="...">`) deliberately
+has **no `capture` attribute** - that's the version that gives iOS its
+native Photo Library / Take Photo / Browse chooser, and it's the version
+least likely to hit iOS's known bugs here. This isn't a design choice
+with a better alternative; it's working around a real, long-standing,
+still-apparently-unresolved WebKit limitation:
+
+- **iOS Safari in standalone ("Add to Home Screen") mode has a
+  long-standing bug where `<input type="file">` - camera capture
+  especially - can fail to open at all,** while the exact same page
+  works fine in a normal Safari tab. This is a platform bug external to
+  this app's code, not something fixable here - see
+  <https://bugs.webkit.org/show_bug.cgi?id=206219> and
+  <https://developer.apple.com/forums/thread/129428>. Verified via web
+  search 2026-11-30, not on a real device - a WebKit bug filed in 2017
+  with recent (2024-2025) reports of the same symptom suggests it's
+  still live, but confirm on Chris's actual phone before relying on
+  this.
+- **The fix is guidance, not code: use this app in a normal browser tab
+  on iPhone, not a Home Screen icon.** The app shows this as an inline
+  note under "Add files." Android Chrome doesn't have this problem.
+- **Multi-photo camera capture doesn't accumulate on iOS** (each capture
+  replaces the last) even outside standalone mode, per a 2025-era Apple
+  Developer Forums report. Not a problem for this app's flow (one file
+  tagged and uploaded at a time), but don't build a "take several photos
+  in one camera session" feature on iOS without re-checking this.
+- `webkitdirectory` and `showDirectoryPicker()` (folder-level access)
+  aren't supported on iOS Safari at all - irrelevant here since this app
+  never asks for a whole folder, only individual files.
 
 ## Known limitations
 
