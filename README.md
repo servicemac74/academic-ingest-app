@@ -207,6 +207,23 @@ card) and shouldn't share tags by default. There's no per-file removal
 within a multi-file pending card yet - "Remove" drops the whole card:
 add that if Chris asks for it.
 
+**Multi-file upload is SEQUENTIAL, not parallel** (v3.3, 2026-12-01 -
+Chris's real batches run 10-14 screenshots at once). The first version
+uploaded every file in a pending card via `Promise.all` - true parallel,
+all-or-nothing: one flaky upload on a weak mobile connection failed the
+*entire* batch, successful uploads included, with no way to retry just
+the failure. `uploadPendingFile()` now uploads one file at a time
+(`uploadNext()`, a self-recursing chain, not a loop with `await` - this
+file has no build step so there's no async/await transpilation, keep it
+written this way), committing each into the real batch (`b.files.push`
++ `FB.scheduleWrite`) and syncing to Firebase **as soon as it succeeds**
+- a failure partway through leaves only the REMAINING files in
+`p.files` for retry, with a count in both the error message and the
+live "Uploading N of total…" button label. Verified with a real repro
+(14 files, #9 forced to fail): files 1-8 landed in the batch
+immediately, 9-14 stayed pending with a clear error, and re-clicking
+the button finished the rest without re-uploading 1-8.
+
 ## Mobile upload (read before assuming it "just works")
 
 The file input (`<input type="file" multiple accept="...">`) deliberately

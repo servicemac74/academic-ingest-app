@@ -284,7 +284,7 @@ function renderPending(){
     html += '<div class="file-controls">';
     html += '<button class="ghost" data-pending-remove="' + i + '">Remove</button>';
     var canUpload = p.files.length>0 && (p.floor==='enrichment' || p.type);
-    var uploadLabel = p.uploading ? 'Uploading&hellip;' : (p.files.length ? ('Add ' + p.files.length + ' file' + (p.files.length>1?'s':'') + ' to batch') : 'Attach a file first');
+    var uploadLabel = p.uploading ? esc(p.uploadProgressLabel||'Uploading…') : (p.files.length ? ('Add ' + p.files.length + ' file' + (p.files.length>1?'s':'') + ' to batch') : 'Attach a file first');
     html += '<button class="primary" data-pending-upload="' + i + '" ' + (canUpload?'':'disabled') + '>' + uploadLabel + '</button>';
     html += '</div>';
     if (p.error) html += '<div class="file-meta" style="color:#9B2020; margin-top:6px;">' + esc(p.error) + '</div>';
@@ -345,24 +345,51 @@ function uploadPendingFile(i){
   if (!p || p.uploading || !p.files.length) return;
   if (p.floor !== 'enrichment' && !p.type) return;
   var child = STATE.activeChild;
-  p.uploading = true; p.error = null; renderPending();
+  p.uploading = true; p.error = null;
+  var total = p.files.length;
+  renderPending();
   // Every file in this pending card shares the same floor/type/url/date/note -
   // each still becomes its own independent entry in the batch (own id,
   // own Storage object), just created from one shared form fill instead
   // of repeating the same tags per file (Chris's request, 2026-12-01: a
   // multi-screenshot Instagram post shouldn't need retyping the URL/note
   // for every screenshot).
-  Promise.all(p.files.map(function(f){
-    return FB.uploadFile(child, { file:f, floor:p.floor, type:p.type, url:p.url, date:p.date, note:p.note });
-  })).then(function(entries){
-    var b = ensureBatch(child);
-    entries.forEach(function(entry){ b.files.push(entry); });
-    PENDING_FILES.splice(i,1);
-    saveLocal(); FB.scheduleWrite(child); render();
-  }).catch(function(err){
-    p.uploading = false; p.error = 'Upload failed: ' + (err && err.message ? err.message : 'unknown error');
+  //
+  // Uploaded SEQUENTIALLY, one at a time, not in parallel (2026-12-01,
+  // after Chris said real batches run 10-14 screenshots): a true-parallel
+  // Promise.all over that many files is all-or-nothing - one flaky upload
+  // on a weak mobile connection fails the whole batch and forces redoing
+  // every file, successful ones included. Sequential upload commits each
+  // file into the real batch (and syncs to Firebase) as soon as it
+  // succeeds, so a failure partway through only leaves the REMAINING
+  // files in this pending card to retry - nothing already-uploaded is
+  // ever lost or re-sent.
+  function uploadNext(){
+    if (!p.files.length){
+      p.uploading = false;
+      var idx = PENDING_FILES.indexOf(p);
+      if (idx >= 0) PENDING_FILES.splice(idx, 1);
+      saveLocal(); render();
+      return;
+    }
+    var f = p.files[0];
+    p.uploadProgressLabel = 'Uploading ' + (total - p.files.length + 1) + ' of ' + total + '…';
     renderPending();
-  });
+    FB.uploadFile(child, { file:f, floor:p.floor, type:p.type, url:p.url, date:p.date, note:p.note }).then(function(entry){
+      var b = ensureBatch(child);
+      b.files.push(entry);
+      saveLocal(); FB.scheduleWrite(child);
+      p.files.shift();
+      render(); // also updates the live "Staged files (N)" count as each one lands
+      uploadNext();
+    }).catch(function(err){
+      p.uploading = false;
+      var doneCount = total - p.files.length;
+      p.error = 'Uploaded ' + doneCount + ' of ' + total + ' - failed on "' + f.name + '": ' + (err && err.message ? err.message : 'unknown error') + '. The ' + doneCount + ' already uploaded are safely staged; tap the button again to retry the rest.';
+      render();
+    });
+  }
+  uploadNext();
 }
 
 function removeStagedFile(fileId){
