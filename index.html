@@ -23,6 +23,9 @@ h1{font-size:17px; margin:0;}
 .sync-dot[data-state="syncing"]{background:var(--syncing-c);}
 .sync-dot[data-state="offline"]{background:var(--offline-c);}
 main{padding:14px; max-width:720px; margin:0 auto;}
+.child-switch{display:flex; gap:8px; margin-bottom:14px;}
+.child-switch button{flex:1; padding:12px; font-size:15px; font-weight:600;}
+.child-switch button.active{background:var(--accent); color:var(--accent-ink); border-color:var(--accent);}
 .card{background:#fff; border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:14px;}
 .card h2{font-size:14px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted);}
 .card h2 .section-count{text-transform:none; letter-spacing:0;}
@@ -32,7 +35,9 @@ button.primary{background:var(--accent); color:var(--accent-ink); border-color:v
 button.primary:disabled{opacity:.45; cursor:default;}
 button.ghost{background:transparent; border-color:transparent; color:var(--accent); padding:4px 8px;}
 button.danger{color:#9B2020; border-color:#D8A5A5;}
-select, .freetext, input[type=text]{font-size:14px; padding:6px 8px; border-radius:6px; border:1px solid var(--border); width:100%;}
+select, .freetext, input[type=text], input[type=date]{font-size:14px; padding:6px 8px; border-radius:6px; border:1px solid var(--border); width:100%;}
+.session-fields{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+.session-fields label{display:block; font-size:12px; color:var(--muted); margin-bottom:4px;}
 .file-item{border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:8px; background:#fff;}
 .file-item.pending{border-color:var(--warn-border); background:var(--warn-bg);}
 .file-item.staged{background:var(--ok-bg); border-color:#8BBD93;}
@@ -45,9 +50,6 @@ select, .freetext, input[type=text]{font-size:14px; padding:6px 8px; border-radi
 .tag{font-size:10px; font-family:'Courier New',monospace; padding:2px 6px; border-radius:4px; display:inline-block;}
 .tag.warn{background:var(--warn-border); color:#fff;}
 .tag.ok{background:#8BBD93; color:#fff;}
-.tag.child-isaiah{background:#0C5A6E; color:#fff;}
-.tag.child-lily{background:#8B3E8E; color:#fff;}
-.tag.child-both{background:var(--muted); color:#fff;}
 .section-count{font-size:12px; color:var(--muted); font-weight:normal;}
 .empty{color:var(--muted); font-size:13px; font-style:italic;}
 .footer-bar{position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--border); padding:10px 14px; display:flex; gap:8px; z-index:30;}
@@ -68,40 +70,52 @@ select, .freetext, input[type=text]{font-size:14px; padding:6px 8px; border-radi
 
 <div class="footer-bar" id="footerBar" style="display:none;">
   <button id="btnReset">Start over</button>
-  <button class="primary" id="btnReady">Mark batch ready for Claude</button>
+  <button class="primary" id="btnReady">Mark ready for Claude</button>
 </div>
 
 <script>
 // ============================================================================
-// DATA MODEL
-// STATE.batch is the one in-progress intake batch - Chris uploads newsletters,
-// teacher app-post screenshots, homework scans, report cards, benchmark
-// reports, and one-off forms/letters as they arrive through the week, tags
-// each with which child and what kind it is, then marks the batch "ready"
-// when there's enough to run an ingest session against (Workflow Spec v5.0,
-// see APP TEMPLATES/academic-ingest/Academic Ingest Process.md in the vault).
-// A Claude Code session reads the ready batch (metadata from Realtime
-// Database, file bytes from Cloud Storage) to do the actual judgment-heavy
-// drafting (changelog, position maps, weekly plan sheets) - this app only
-// stages and tags; it never does that drafting itself. See README.md.
+// DATA MODEL (v2, 2026-11-30 - Chris's request: per-child batches + week/
+// session-type context, replacing the single shared batch)
 //
-// batch.status: 'staging' (Chris still adding/tagging files) -> 'ready'
-// (saved, waiting for a Claude Code session) -> cleared by "Start over"
-// once Claude has consumed it (also deletes the Storage files for that
-// batch, so nothing billable lingers after it's been read).
+// STATE.activeChild: 'ISAIAH' | 'LILY' - which child's batch the UI is
+// currently showing/editing. STATE.batches.ISAIAH / STATE.batches.LILY
+// are two fully independent in-progress intake batches - Chris can
+// finish and mark Isaiah's week ready while Lily's is still being
+// staged (or vice versa), matching how newsletters actually arrive
+// (often on different days per child - see Academic Ingest Process.md
+// Section 1.3). A file no longer carries its own "which child" tag -
+// that's now implicit in which child's batch it was uploaded into, so
+// there's one less thing to pick per file.
 //
-// Each file entry: { id, child, type, originalName, size, storagePath,
-// uploadedAt, note }. child: 'ISAIAH' | 'LILY' | 'BOTH'. type: 'newsletter'
-// (Track 1 weekly teacher newsletter) | 'teacher_post' (CTLS/ParentVue
-// screenshot) | 'scan' (Track 2 completed-work scan) | 'report_card' |
-// 'benchmark' (Track 3: DRC BEACON / GKIDS / Amira / ORF / Fact Fluency) |
-// 'form' (Track 4: permission slips, letters, waivers) | 'other'.
+// Each batch: { weekOf (YYYY-MM-DD, the Monday of the plan week - see
+// Academic Ingest Process.md Section 1.1 "weekly sheets are always named
+// for the Monday of the plan week"), sessionType ('new' = starting this
+// week's ingest fresh, 'supplemental' = adding to a week already
+// started - Chris's own framing, 2026-11-30), startedAt, status
+// ('staging' -> 'ready'), readyAt, files: [...] }.
+//
+// A Claude Code session reads whichever child's batch is 'ready'
+// (metadata from Realtime Database, file bytes from Cloud Storage) to do
+// the actual judgment-heavy drafting (changelog, position maps, weekly
+// plan sheets) - this app only stages and tags; it never does that
+// drafting itself. See README.md.
+//
+// Each file entry: { id, type, originalName, size, storagePath,
+// uploadedAt, note }. type: 'newsletter' (Track 1 weekly teacher
+// newsletter) | 'teacher_post' (CTLS/ParentVue screenshot) | 'scan'
+// (Track 2 completed-work scan) | 'report_card' | 'benchmark' (Track 3:
+// DRC BEACON / GKIDS / Amira / ORF / Fact Fluency) | 'form' (Track 4:
+// permission slips, letters, waivers) | 'other'.
 // ============================================================================
-var SCHEMA_VERSION = 1;
-var STATE = { batch: null };
+var SCHEMA_VERSION = 2;
+var CHILDREN = ['ISAIAH', 'LILY'];
+var STATE = { activeChild: 'ISAIAH', batches: { ISAIAH: null, LILY: null } };
 var PENDING_FILES = []; // transient, never saved - files picked but not yet tagged+uploaded
 
-var CHILD_LABELS = { ISAIAH: 'Isaiah (Gr. 2, Scheiwe)', LILY: 'Lily (K, Apodaca)', BOTH: 'Both / whole class' };
+var CHILD_LABELS = { ISAIAH: 'Isaiah (Gr. 2, Scheiwe)', LILY: 'Lily (K, Apodaca)' };
+var CHILD_SHORT = { ISAIAH: 'Isaiah', LILY: 'Lily' };
+var SESSION_TYPE_LABELS = { 'new': 'New session — starting this week fresh', supplemental: 'Adding to this week — supplemental upload' };
 var TYPE_LABELS = {
   newsletter: 'Weekly newsletter',
   teacher_post: 'Teacher app post (CTLS/ParentVue) screenshot',
@@ -115,19 +129,58 @@ var TYPE_LABELS = {
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function uid(prefix){ return prefix + '-' + Math.random().toString(36).slice(2) + '-' + Date.now(); }
 function fmtBytes(n){ if(n<1024) return n+' B'; if(n<1024*1024) return (n/1024).toFixed(0)+' KB'; return (n/1024/1024).toFixed(1)+' MB'; }
+function mostRecentMonday(){
+  var d = new Date();
+  var day = d.getDay(); // 0=Sun..6=Sat
+  var diff = (day === 0) ? 6 : day - 1;
+  d.setDate(d.getDate() - diff);
+  return d.toISOString().slice(0,10);
+}
 
-function emptyBatch(){ return { startedAt:new Date().toISOString(), status:'staging', readyAt:null, files:[] }; }
-function ensureBatch(){ if(!STATE.batch) STATE.batch = emptyBatch(); return STATE.batch; }
+function emptyBatch(){ return { weekOf: mostRecentMonday(), sessionType: 'new', startedAt: new Date().toISOString(), status: 'staging', readyAt: null, files: [] }; }
+function ensureBatch(child){ if (!STATE.batches[child]) STATE.batches[child] = emptyBatch(); return STATE.batches[child]; }
+function activeBatch(){ return STATE.batches[STATE.activeChild]; }
 
 function saveLocal(){ try{ localStorage.setItem('academicIngestState', JSON.stringify(STATE)); }catch(e){} }
-function loadLocal(){ try{ var raw=localStorage.getItem('academicIngestState'); if(raw) STATE=JSON.parse(raw); }catch(e){} }
+function loadLocal(){
+  try{
+    var raw=localStorage.getItem('academicIngestState');
+    if(!raw) return;
+    var parsed = JSON.parse(raw);
+    // Guard against the pre-v2 shape ({batch:...}, no .batches/.activeChild) still
+    // sitting in a browser's localStorage from before this schema version bumped -
+    // discard it rather than crash on access, Firebase will repopulate the real data.
+    if (parsed && parsed.batches && CHILDREN.indexOf(parsed.activeChild) >= 0) STATE = parsed;
+  }catch(e){}
+}
+
+function switchChild(child){
+  if (CHILDREN.indexOf(child) < 0) return;
+  STATE.activeChild = child;
+  saveLocal(); render();
+}
 
 // ---------------- render ----------------
 function render(){
   var main = document.getElementById('main');
   var footer = document.getElementById('footerBar');
-  var b = STATE.batch;
+  var child = STATE.activeChild;
+  var b = activeBatch();
   var html = '';
+
+  html += '<div class="child-switch">';
+  CHILDREN.forEach(function(c){
+    html += '<button data-switch-child="' + c + '" class="' + (c===child?'active':'') + '">' + esc(CHILD_SHORT[c]) + '</button>';
+  });
+  html += '</div>';
+
+  html += '<div class="card"><h2>' + esc(CHILD_SHORT[child]) + '’s session</h2>';
+  html += '<div class="session-fields">';
+  html += '<div><label>Week of (Monday)</label><input type="date" id="weekOfInput" value="' + esc(b ? b.weekOf : mostRecentMonday()) + '"></div>';
+  html += '<div><label>Session type</label><select id="sessionTypeInput">' +
+    Object.keys(SESSION_TYPE_LABELS).map(function(k){ return '<option value="'+k+'"'+(b && b.sessionType===k?' selected':'')+'>'+esc(SESSION_TYPE_LABELS[k])+'</option>'; }).join('') +
+    '</select></div>';
+  html += '</div></div>';
 
   html += '<div class="card"><h2>Add files</h2>';
   html += '<input type="file" id="filePicker" multiple accept=".pdf,.pptx,.ppt,.doc,.docx,image/*">';
@@ -137,16 +190,13 @@ function render(){
 
   html += '<div class="card"><h2>Staged files <span class="section-count">(' + (b? b.files.length : 0) + ')</span></h2>';
   if (!b || !b.files.length){
-    html += '<div class="empty">Nothing staged yet. Pick files above to start a batch.</div>';
+    html += '<div class="empty">Nothing staged yet for ' + esc(CHILD_SHORT[child]) + '. Pick files above to start this child’s batch.</div>';
   } else {
     b.files.forEach(function(f){
       html += '<div class="file-item staged">';
       html += '<div class="file-name">' + esc(f.originalName) + '</div>';
       html += '<div class="file-meta">' + fmtBytes(f.size) + ' &middot; uploaded ' + esc(new Date(f.uploadedAt).toLocaleString()) + '</div>';
-      html += '<div style="margin-top:6px;">';
-      html += '<span class="tag child-' + f.child.toLowerCase() + '">' + esc(CHILD_LABELS[f.child]||f.child) + '</span> ';
-      html += '<span class="tag ok">' + esc(TYPE_LABELS[f.type]||f.type) + '</span>';
-      html += '</div>';
+      html += '<div style="margin-top:6px;"><span class="tag ok">' + esc(TYPE_LABELS[f.type]||f.type) + '</span></div>';
       if (f.note) html += '<div class="file-meta" style="margin-top:6px;">Note: ' + esc(f.note) + '</div>';
       html += '<div class="file-controls"><button class="ghost" data-remove-staged="' + f.id + '">Remove</button></div>';
       html += '</div>';
@@ -155,7 +205,7 @@ function render(){
   html += '</div>';
 
   if (b && b.status==='ready'){
-    html += '<div class="card"><h2>Status</h2><div class="pill">Ready for Claude</div><div class="file-meta" style="margin-top:8px;">Marked ready ' + esc(new Date(b.readyAt).toLocaleString()) + '. A Claude Code session will read this batch next time you ask it to run the ingest.</div></div>';
+    html += '<div class="card"><h2>Status</h2><div class="pill">Ready for Claude</div><div class="file-meta" style="margin-top:8px;">Marked ready ' + esc(new Date(b.readyAt).toLocaleString()) + ' &middot; week of ' + esc(b.weekOf) + ' &middot; ' + esc(SESSION_TYPE_LABELS[b.sessionType]||b.sessionType) + '. A Claude Code session will read this batch next time you ask it to run the ingest.</div></div>';
   }
 
   main.innerHTML = html;
@@ -163,11 +213,20 @@ function render(){
 
   footer.style.display = (b && b.files.length) ? 'flex' : 'none';
   var btnReady = document.getElementById('btnReady');
-  if (btnReady) btnReady.disabled = !b || !b.files.length || b.status==='ready';
+  if (btnReady){ btnReady.disabled = !b || !b.files.length || b.status==='ready'; btnReady.textContent = 'Mark ' + CHILD_SHORT[child] + '’s batch ready'; }
+  var btnReset = document.getElementById('btnReset');
+  if (btnReset){ btnReset.textContent = 'Start over (' + CHILD_SHORT[child] + ')'; }
 
+  main.querySelectorAll('[data-switch-child]').forEach(function(el){
+    el.onclick = function(){ switchChild(el.getAttribute('data-switch-child')); };
+  });
   main.querySelectorAll('[data-remove-staged]').forEach(function(el){
     el.onclick = function(){ removeStagedFile(el.getAttribute('data-remove-staged')); };
   });
+  var weekOfInput = document.getElementById('weekOfInput');
+  if (weekOfInput) weekOfInput.onchange = function(){ var bb = ensureBatch(child); bb.weekOf = weekOfInput.value; saveLocal(); FB.scheduleWrite(child); };
+  var sessionTypeInput = document.getElementById('sessionTypeInput');
+  if (sessionTypeInput) sessionTypeInput.onchange = function(){ var bb = ensureBatch(child); bb.sessionType = sessionTypeInput.value; saveLocal(); FB.scheduleWrite(child); };
 }
 
 function renderPending(){
@@ -179,10 +238,7 @@ function renderPending(){
     html += '<div class="file-item pending" data-pending-index="' + i + '">';
     html += '<div class="file-name">' + esc(p.file.name) + '</div>';
     html += '<div class="file-meta">' + fmtBytes(p.file.size) + '</div>';
-    html += '<div class="file-fields">';
-    html += '<select data-pending-child="' + i + '"><option value="">Which child?</option>' +
-      Object.keys(CHILD_LABELS).map(function(k){ return '<option value="'+k+'"'+(p.child===k?' selected':'')+'>'+esc(CHILD_LABELS[k])+'</option>'; }).join('') +
-      '</select>';
+    html += '<div class="file-fields full">';
     html += '<select data-pending-type="' + i + '"><option value="">What kind of file?</option>' +
       Object.keys(TYPE_LABELS).map(function(k){ return '<option value="'+k+'"'+(p.type===k?' selected':'')+'>'+esc(TYPE_LABELS[k])+'</option>'; }).join('') +
       '</select>';
@@ -190,16 +246,13 @@ function renderPending(){
     html += '<div class="file-note"><input type="text" placeholder="Optional note" data-pending-note="' + i + '" value="' + esc(p.note||'') + '"></div>';
     html += '<div class="file-controls">';
     html += '<button class="ghost" data-pending-remove="' + i + '">Remove</button>';
-    html += '<button class="primary" data-pending-upload="' + i + '" ' + ((p.child&&p.type)?'':'disabled') + '>' + (p.uploading?'Uploading&hellip;':'Add to batch') + '</button>';
+    html += '<button class="primary" data-pending-upload="' + i + '" ' + (p.type?'':'disabled') + '>' + (p.uploading?'Uploading&hellip;':'Add to batch') + '</button>';
     html += '</div>';
     if (p.error) html += '<div class="file-meta" style="color:#9B2020; margin-top:6px;">' + esc(p.error) + '</div>';
     html += '</div>';
   });
   el.innerHTML = html;
 
-  el.querySelectorAll('[data-pending-child]').forEach(function(sel){
-    sel.onchange = function(){ PENDING_FILES[+sel.getAttribute('data-pending-child')].child = sel.value; renderPending(); };
-  });
   el.querySelectorAll('[data-pending-type]').forEach(function(sel){
     sel.onchange = function(){ PENDING_FILES[+sel.getAttribute('data-pending-type')].type = sel.value; renderPending(); };
   });
@@ -216,20 +269,21 @@ function renderPending(){
 
 function handleFilesPicked(fileList){
   Array.prototype.forEach.call(fileList, function(file){
-    PENDING_FILES.push({ file:file, child:'', type:'', note:'', uploading:false, error:null });
+    PENDING_FILES.push({ file:file, type:'', note:'', uploading:false, error:null });
   });
   renderPending();
 }
 
 function uploadPendingFile(i){
   var p = PENDING_FILES[i];
-  if (!p || !p.child || !p.type || p.uploading) return;
+  if (!p || !p.type || p.uploading) return;
+  var child = STATE.activeChild;
   p.uploading = true; p.error = null; renderPending();
-  FB.uploadFile(p).then(function(entry){
-    var b = ensureBatch();
+  FB.uploadFile(child, p).then(function(entry){
+    var b = ensureBatch(child);
     b.files.push(entry);
     PENDING_FILES.splice(i,1);
-    saveLocal(); FB.scheduleWrite(); render();
+    saveLocal(); FB.scheduleWrite(child); render();
   }).catch(function(err){
     p.uploading = false; p.error = 'Upload failed: ' + (err && err.message ? err.message : 'unknown error');
     renderPending();
@@ -237,27 +291,30 @@ function uploadPendingFile(i){
 }
 
 function removeStagedFile(fileId){
-  var b = STATE.batch; if (!b) return;
+  var child = STATE.activeChild;
+  var b = STATE.batches[child]; if (!b) return;
   var idx = b.files.findIndex(function(f){ return f.id===fileId; });
   if (idx<0) return;
   var f = b.files[idx];
   FB.deleteFile(f.storagePath).catch(function(){});
   b.files.splice(idx,1);
-  saveLocal(); FB.scheduleWrite(); render();
+  saveLocal(); FB.scheduleWrite(child); render();
 }
 
 function markReady(){
-  var b = STATE.batch; if (!b || !b.files.length) return;
+  var child = STATE.activeChild;
+  var b = STATE.batches[child]; if (!b || !b.files.length) return;
   b.status='ready'; b.readyAt=new Date().toISOString();
-  saveLocal(); FB.scheduleWrite(); render();
+  saveLocal(); FB.scheduleWrite(child); render();
 }
 
 function startOver(){
-  var b = STATE.batch; if (!b) return;
-  if (!confirm('Start a new batch? This deletes the ' + b.files.length + ' staged file(s) from storage - only do this after a Claude Code session has already read them.')) return;
+  var child = STATE.activeChild;
+  var b = STATE.batches[child]; if (!b) return;
+  if (!confirm('Start a new batch for ' + CHILD_SHORT[child] + '? This deletes the ' + b.files.length + ' staged file(s) from storage - only do this after a Claude Code session has already read them.')) return;
   (b.files||[]).forEach(function(f){ FB.deleteFile(f.storagePath).catch(function(){}); });
-  STATE.batch = null;
-  saveLocal(); FB.scheduleWrite(); render();
+  STATE.batches[child] = null;
+  saveLocal(); FB.scheduleWrite(child); render();
 }
 
 document.addEventListener('change', function(e){
@@ -286,6 +343,11 @@ document.getElementById('btnReset').addEventListener('click', startOver);
 // this again in either direction - don't silently re-add auth, and
 // don't assume the open rules were an oversight.
 //
+// Per-child paths (v2, 2026-11-30): academic/ingest/ISAIAH and
+// academic/ingest/LILY are two fully independent Database nodes, each
+// with its own write debounce/listener/stale-guard, so one child's sync
+// never blocks or races the other's.
+//
 // Rules carried forward from the rest of the family, do not strip when
 // touching this: the _fbArr() array normalizer, the savedAt echo guard,
 // the 300ms write debounce, and the SCHEMA_VERSION stale-block guard.
@@ -308,7 +370,7 @@ var FB = (function(){
     appId:             "1:916925125199:web:2e773fb11c1c8ec85fd03a",
     databaseURL:       "https://academic-ingest-app-default-rtdb.firebaseio.com"
   };
-  var _db=null, _storage=null, _ref=null, _writeTimer=null, _lastSavedAt=null, _initialized=false, _listenerOn=false;
+  var _db=null, _storage=null, _refs={}, _writeTimers={}, _lastSavedAt={}, _initialized=false, _listenersOn={};
   function _setStatus(state,label){ var b=document.getElementById('syncBadge'), l=document.getElementById('syncLabel'); if(b) b.setAttribute('data-state',state); if(l) l.textContent=label||state; }
   function _fbArr(val){
     if(!val) return [];
@@ -316,34 +378,72 @@ var FB = (function(){
     if(typeof val==='object'){ var keys=Object.keys(val); if(keys.length>0 && keys.every(function(k){return /^\d+$/.test(k);})) return keys.sort(function(a,b){return +a-+b;}).map(function(k){return val[k];}); }
     return [];
   }
-  function _normalize(data){
-    if (!data || !data.batch) return { batch: null };
-    var b = data.batch;
-    return { batch: { startedAt:b.startedAt, status:b.status, readyAt:b.readyAt||null, files:_fbArr(b.files) } };
+  function _normalizeBatch(b){
+    if (!b) return null;
+    return { weekOf:b.weekOf||mostRecentMonday(), sessionType:b.sessionType||'new', startedAt:b.startedAt, status:b.status, readyAt:b.readyAt||null, files:_fbArr(b.files) };
   }
-  function _buildPayload(){ return { kind:'academic-ingest', version:SCHEMA_VERSION, savedAt:new Date().toISOString(), batch: STATE.batch }; }
-  function _applyPayload(result){ if(!result) return; STATE = _normalize(result); saveLocal(); render(); }
-  function _doWrite(){
-    if(!_ref || _staleBlocked) return;
+  function _buildPayload(child){ return { kind:'academic-ingest', version:SCHEMA_VERSION, savedAt:new Date().toISOString(), batch: STATE.batches[child] }; }
+  function _applyPayload(child, result){
+    if (!result) return;
+    STATE.batches[child] = _normalizeBatch(result.batch);
+    saveLocal(); render();
+  }
+  function _doWrite(child){
+    var ref = _refs[child];
+    if(!ref || _staleBlocked) return;
     _setStatus('syncing','syncing...');
-    var payload = _buildPayload(); _lastSavedAt = payload.savedAt;
-    _ref.set(payload).then(function(){ _setStatus('synced','synced'); }).catch(function(){ _setStatus('offline','offline'); });
+    var payload = _buildPayload(child); _lastSavedAt[child] = payload.savedAt;
+    ref.set(payload).then(function(){ _setStatus('synced','synced'); }).catch(function(){ _setStatus('offline','offline'); });
   }
-  function scheduleWrite(){ if(!_initialized) return; clearTimeout(_writeTimer); _writeTimer=setTimeout(_doWrite,300); }
+  function scheduleWrite(child){
+    if(!_initialized) return;
+    clearTimeout(_writeTimers[child]);
+    _writeTimers[child] = setTimeout(function(){ _doWrite(child); }, 300);
+  }
   function _sanitizeName(name){ return name.replace(/[^a-zA-Z0-9_.-]/g,'_'); }
-  function uploadFile(pending){
-    if (!_storage) return Promise.reject(new Error('not signed in'));
-    var batchId = (STATE.batch && STATE.batch.startedAt) ? STATE.batch.startedAt : new Date().toISOString();
+  function uploadFile(child, pending){
+    if (!_storage) return Promise.reject(new Error('storage not ready'));
+    var batch = STATE.batches[child];
+    var batchId = (batch && batch.startedAt) ? batch.startedAt : new Date().toISOString();
     var fileId = uid('f');
-    var path = 'academic/' + batchId.replace(/[^0-9]/g,'') + '/' + fileId + '-' + _sanitizeName(pending.file.name);
+    var path = 'academic/' + child + '/' + batchId.replace(/[^0-9]/g,'') + '/' + fileId + '-' + _sanitizeName(pending.file.name);
     var ref = _storage.ref().child(path);
     return ref.put(pending.file).then(function(){
-      return { id: fileId, child: pending.child, type: pending.type, originalName: pending.file.name, size: pending.file.size, storagePath: path, uploadedAt: new Date().toISOString(), note: pending.note||'' };
+      return { id: fileId, type: pending.type, originalName: pending.file.name, size: pending.file.size, storagePath: path, uploadedAt: new Date().toISOString(), note: pending.note||'' };
     });
   }
   function deleteFile(path){
     if (!_storage || !path) return Promise.resolve();
     return _storage.ref().child(path).delete();
+  }
+  function _initChild(child){
+    var ref = _db.ref('academic/ingest/' + child);
+    _refs[child] = ref;
+    ref.once('value').then(function(snap){
+      var data = snap.val();
+      if (data && data.savedAt){
+        _lastSavedAt[child] = data.savedAt;
+        if (typeof data.version==='number' && data.version>SCHEMA_VERSION){ showStaleBlock(); _setStatus('offline','out of date'); }
+        else { _applyPayload(child, data); _setStatus('synced','synced'); }
+      } else if (STATE.batches[child]) { _doWrite(child); }
+      if (!_listenersOn[child]){
+        _listenersOn[child] = true;
+        ref.on('value', function(snap2){
+          var remote = snap2.val();
+          if (!remote || !remote.savedAt) return;
+          if (_lastSavedAt[child] && remote.savedAt <= _lastSavedAt[child]) return;
+          _lastSavedAt[child] = remote.savedAt;
+          if (typeof remote.version==='number' && remote.version>SCHEMA_VERSION){ showStaleBlock(); _setStatus('offline','out of date'); return; }
+          _setStatus('syncing','syncing...'); _applyPayload(child, remote); _setStatus('synced','synced');
+        });
+      }
+    }).catch(function(){ _setStatus('offline','offline'); });
+  }
+  function _initData(){
+    _db = firebase.database(); _storage = firebase.storage();
+    _initialized = true; _setStatus('syncing','loading...');
+    CHILDREN.forEach(_initChild);
+    _setStatus('synced','synced');
   }
   function init(){
     try{
@@ -351,31 +451,6 @@ var FB = (function(){
       firebase.initializeApp(_config);
       _initData();
     } catch(e){ _setStatus('offline','offline'); }
-  }
-  function _initData(){
-    _db = firebase.database(); _storage = firebase.storage();
-    _ref = _db.ref('academic/ingest/current');
-    _initialized = true; _setStatus('syncing','loading...');
-    _ref.once('value').then(function(snap){
-      var data = snap.val();
-      if (data && data.savedAt){
-        _lastSavedAt = data.savedAt;
-        if (typeof data.version==='number' && data.version>SCHEMA_VERSION){ showStaleBlock(); _setStatus('offline','out of date'); }
-        else { _applyPayload(data); _setStatus('synced','synced'); }
-      } else if (STATE.batch) { _doWrite(); }
-      else { _setStatus('synced','synced'); }
-      if (!_listenerOn){
-        _listenerOn = true;
-        _ref.on('value', function(snap2){
-          var remote = snap2.val();
-          if (!remote || !remote.savedAt) return;
-          if (_lastSavedAt && remote.savedAt <= _lastSavedAt) return;
-          _lastSavedAt = remote.savedAt;
-          if (typeof remote.version==='number' && remote.version>SCHEMA_VERSION){ showStaleBlock(); _setStatus('offline','out of date'); return; }
-          _setStatus('syncing','syncing...'); _applyPayload(remote); _setStatus('synced','synced');
-        });
-      }
-    }).catch(function(){ _setStatus('offline','offline'); });
   }
   if (document.readyState==='loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init,100);
   return { scheduleWrite: scheduleWrite, uploadFile: uploadFile, deleteFile: deleteFile };

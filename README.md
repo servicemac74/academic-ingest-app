@@ -25,18 +25,28 @@ need to work on the app itself.
   `APP TEMPLATES/family-web-app/TEMPLATE_PROCESS.md` in the vault for the
   reusable process this is built on. This app deviates from that process
   in one deliberate way - see **Access control** below.
-- **One batch at a time**, same shape as `budget-ingest-app`'s "pull."
-  `STATE.batch` holds the in-progress intake - files get picked, tagged
-  (which child, what kind), uploaded one at a time, then the whole batch
-  is marked "ready" for a Claude Code session to pick up. "Start over"
-  deletes the batch's files from Storage (so nothing billable lingers)
-  and clears the metadata - only do this after a Claude Code session has
+- **One batch per child, fully independent (v2, 2026-11-30, Chris's
+  request).** `STATE.batches.ISAIAH` and `STATE.batches.LILY` are two
+  separate in-progress intakes - a top-level Isaiah/Lily switcher picks
+  which one the UI shows. Chris can finish and mark Isaiah's week ready
+  while Lily's is still being staged (or vice versa) - matches a real
+  documented pattern where one child's newsletter often arrives before
+  the other's. A file no longer carries its own "which child" tag - the
+  child is implicit in which batch it was uploaded into. Each batch also
+  carries `weekOf` (the Monday of the plan week) and `sessionType`
+  (`'new'` = starting that week's ingest fresh, `'supplemental'` = adding
+  to a week already started - Chris's own framing). Files get picked,
+  tagged (what kind), uploaded one at a time, then the batch is marked
+  "ready" for a Claude Code session to pick up. "Start over" deletes that
+  child's batch's files from Storage (so nothing billable lingers) and
+  clears the metadata - only do this after a Claude Code session has
   actually consumed the batch.
 - **Realtime Database for metadata, Cloud Storage for the actual files.**
   Dedicated Firebase project `academic-ingest-app` (not the shared
   `mcdonald-dashboard-01` / `mcdonald-budget-01` projects). Metadata lives
-  at `academic/ingest/current` in the Realtime Database; file bytes live
-  under `academic/<batch>/<fileId>-<name>` in Cloud Storage.
+  at `academic/ingest/ISAIAH` and `academic/ingest/LILY` in the Realtime
+  Database (two independent nodes, schema version 2); file bytes live
+  under `academic/<CHILD>/<batch>/<fileId>-<name>` in Cloud Storage.
 - **Hosting is GitHub Pages.**
 
 ## Access control (read this before touching Firebase rules)
@@ -109,11 +119,12 @@ same day - see **Access control** above for why, before redoing it.)
 ## What this app does and doesn't do
 
 **Does:**
-- Lets Chris pick any number of files at once (PDF, PPTX, images - a
-  phone photo included) and tag each with a child (`ISAIAH` / `LILY` /
-  `BOTH`) and a kind (newsletter, teacher app post, homework scan, report
+- Lets Chris switch between Isaiah's and Lily's independent batches, set
+  each one's week-of and session-type, and pick any number of files at
+  once (PDF, PPTX, images - a phone photo included) and tag each with a
+  kind (newsletter, teacher app post, homework scan, report
   card/conference form, benchmark/screener, form/letter, other) before
-  it's uploaded.
+  it's uploaded into whichever child's batch is active.
 - Uploads each tagged file to Cloud Storage and records its metadata
   (name, size, path, child, type, note) in the Realtime Database, synced
   live the same way every other app in this family syncs.
@@ -142,8 +153,8 @@ same day - see **Access control** above for why, before redoing it.)
   script is a plain Node script against Firebase's REST API, no service
   account needed.
 - **Cross-batch history.** Like `budget-ingest-app`, there's only ever
-  one current batch. Nothing here keeps a record of past batches once
-  "Start over" clears one.
+  one current batch per child. Nothing here keeps a record of past
+  batches once "Start over" clears one.
 
 ## Mobile upload (read before assuming it "just works")
 
@@ -194,4 +205,4 @@ the full table across every app in this family. This app's row:
 
 | App | Firebase project | Path | Access |
 |---|---|---|---|
-| `academic-ingest-app` | `academic-ingest-app` | `academic/ingest/current` (DB), `academic/*` (Storage) | Open (see **Access control** for history) |
+| `academic-ingest-app` | `academic-ingest-app` | `academic/ingest/ISAIAH`, `academic/ingest/LILY` (DB), `academic/*` (Storage) | Open (see **Access control** for history) |

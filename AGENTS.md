@@ -35,19 +35,37 @@ to find it.
    rest of the family. This matches README.md "Access control" - don't
    "harden" it back to auth-restricted without Chris asking first,
    symmetrically with rule 5 above.
-7. **Any change to the shape of `STATE.batch` or its `files` entries**
-   requires, together, in the same change: a `SCHEMA_VERSION` bump, a
-   migration function if old-shaped data could still be live in Firebase,
-   and a note in README.md's data model section.
-8. **Uploaded files are never re-tagged in place.** If a file's child/type
-   was wrong, remove it (`removeStagedFile`, which deletes it from
-   Storage too) and re-upload rather than adding an "edit tag" flow -
-   keeps the metadata and the actual Storage object from drifting apart.
-9. **`startOver()` deletes every staged file from Storage.** Don't call it
-   (or wire a button to it) anywhere except the explicit "Start over"
-   action with its confirm() - this is the one place in the app that's
-   genuinely destructive and costs real (if small) Storage usage if
-   skipped on an abandoned batch instead.
+7. **Any change to the shape of `STATE.batches[child]` or its `files`
+   entries** requires, together, in the same change: a `SCHEMA_VERSION`
+   bump, a migration function if old-shaped data could still be live in
+   Firebase, and a note in README.md's data model section. (This already
+   happened once, 2026-11-30: v1 was one shared `STATE.batch` across both
+   kids with a per-file `child` tag; v2 split it into
+   `STATE.batches.ISAIAH` / `STATE.batches.LILY`, each independently
+   synced to `academic/ingest/ISAIAH` / `academic/ingest/LILY`, and
+   dropped the per-file child tag since it's now implicit. `loadLocal()`
+   guards against a stale pre-v2 shape still sitting in a browser's
+   localStorage - don't remove that guard without understanding why it's
+   there.)
+8. **Uploaded files are never re-tagged in place.** If a file's type was
+   wrong, remove it (`removeStagedFile`, which deletes it from Storage
+   too) and re-upload rather than adding an "edit tag" flow - keeps the
+   metadata and the actual Storage object from drifting apart. If the
+   file is in the *wrong child's* batch, same fix: remove and re-upload
+   via the other child's tab - there's no "move to the other child"
+   action either.
+9. **`startOver()` deletes every staged file from Storage for the active
+   child only.** Don't call it (or wire a button to it) anywhere except
+   the explicit "Start over" action with its confirm() - this is the one
+   place in the app that's genuinely destructive and costs real (if
+   small) Storage usage if skipped on an abandoned batch instead.
+10. **Per-child independence is load-bearing, not incidental.** Each
+    child's Database node, write-debounce timer, and stale-block check
+    are tracked separately in the `FB` module (`_refs`, `_writeTimers`,
+    `_lastSavedAt`, `_listenersOn`, all keyed by child). Don't collapse
+    these back into single shared variables - that's exactly what v1 did,
+    and it's what made "mark Isaiah ready without touching Lily"
+    impossible.
 
 ## Where things live (don't duplicate into this repo)
 
