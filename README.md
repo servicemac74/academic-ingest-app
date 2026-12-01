@@ -224,6 +224,26 @@ live "Uploading N of total…" button label. Verified with a real repro
 immediately, 9-14 stayed pending with a clear error, and re-clicking
 the button finished the rest without re-uploading 1-8.
 
+## Enrichment summary field (v3.4, 2026-12-01, Chris's request)
+
+After his first real Enrichment batch (9 Instagram screenshots), Chris
+flagged that Codex would have nothing to go on but the images themselves
+and a short "Elf ideas" note - not enough to know *why* he picked them
+or what should happen next. For `floor:'enrichment'` entries, the note
+field is now a `<textarea>` (3 rows, `white-space:pre-wrap` on the
+staged-file display so line breaks survive) with placeholder text
+steering toward an actual summary - why these files, what the goal is
+(an activity idea, inspiration toward a specific goal, just archiving).
+Ingest-floor notes are unchanged (still a single-line `<input>` - those
+are typically short by nature). This is preparation for Enrichment-floor
+*processing* logic that doesn't exist yet (see README's "What this app
+does and doesn't do" and the vault's `Academic Ingest Process.md` -
+Chris's own framing: Enrichment should eventually read against "a
+yet-created repository of goals, aspirations, and designs for future
+enrichment for the kids," which hasn't been scoped, let alone built).
+This field just makes sure the raw material for that future process
+isn't lost at capture time.
+
 ## Mobile upload (read before assuming it "just works")
 
 The file input (`<input type="file" multiple accept="...">`) deliberately

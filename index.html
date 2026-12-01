@@ -35,7 +35,8 @@ button.primary{background:var(--accent); color:var(--accent-ink); border-color:v
 button.primary:disabled{opacity:.45; cursor:default;}
 button.ghost{background:transparent; border-color:transparent; color:var(--accent); padding:4px 8px;}
 button.danger{color:#9B2020; border-color:#D8A5A5;}
-select, .freetext, input[type=text], input[type=date]{font-size:14px; padding:6px 8px; border-radius:6px; border:1px solid var(--border); width:100%;}
+select, .freetext, input[type=text], input[type=date], textarea{font-size:14px; padding:6px 8px; border-radius:6px; border:1px solid var(--border); width:100%; font-family:inherit;}
+textarea{resize:vertical;}
 .session-fields{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
 .session-fields label{display:block; font-size:12px; color:var(--muted); margin-bottom:4px;}
 .file-item{border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:8px; background:#fff;}
@@ -218,7 +219,7 @@ function render(){
       if (f.floor==='ingest') html += '<span class="tag ok">' + esc(TYPE_LABELS[f.type]||f.type) + '</span>';
       html += '</div>';
       if (f.url) html += '<div class="file-meta" style="margin-top:6px;">URL: <a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.url) + '</a></div>';
-      if (f.note) html += '<div class="file-meta" style="margin-top:6px;">Note: ' + esc(f.note) + '</div>';
+      if (f.note) html += '<div class="file-meta" style="margin-top:6px; white-space:pre-wrap;">Note: ' + esc(f.note) + '</div>';
       html += '<div class="file-controls"><button class="ghost" data-remove-staged="' + f.id + '">Remove</button></div>';
       html += '</div>';
     });
@@ -280,7 +281,11 @@ function renderPending(){
         '</select>';
       html += '</div>';
     }
-    html += '<div class="file-note"><input type="text" placeholder="Optional note" data-pending-note="' + i + '" value="' + esc(p.note||'') + '"></div>';
+    if (p.floor === 'enrichment'){
+      html += '<div class="file-note"><label style="font-size:11px;color:var(--muted); display:block; margin-bottom:4px;">Summary for Claude/Codex &ndash; why did you pick these, and what should happen with them? (activity idea, inspiration for a specific goal, just archiving for later...)</label><textarea placeholder="e.g. Elf on the Shelf activity ideas for December - want a few of these worked into this year\'s countdown, picking ones that fit the kids\' interests" rows="3" data-pending-note="' + i + '">' + esc(p.note||'') + '</textarea></div>';
+    } else {
+      html += '<div class="file-note"><input type="text" placeholder="Optional note" data-pending-note="' + i + '" value="' + esc(p.note||'') + '"></div>';
+    }
     html += '<div class="file-controls">';
     html += '<button class="ghost" data-pending-remove="' + i + '">Remove</button>';
     var canUpload = p.files.length>0 && (p.floor==='enrichment' || p.type);
