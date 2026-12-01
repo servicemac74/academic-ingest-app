@@ -172,7 +172,7 @@ same day - see **Access control** above for why, before redoing it.)
   one current batch per child. Nothing here keeps a record of past
   batches once "Start over" clears one.
 
-## Fields before file (v3.1, 2026-12-01, Chris's request)
+## Fields before file, and multiple files per entry (v3.1-3.2, 2026-12-01, Chris's requests)
 
 Originally, `PENDING_FILES` only got an entry via the file picker's
 `change` event - so tagging (Floor, date, URL, note) was gated behind
@@ -180,15 +180,32 @@ picking a file first, even though an Enrichment upload is often
 "I have a link and a note, the screenshot comes later." Chris flagged
 this on mobile specifically: picking a file first, then being asked
 whether it's Ingest or Enrichment, felt backwards for the URL-first
-case. Fixed with a second entry point: "+ Add item without a file yet"
-(`addBlankPending()`) pushes a `{file:null, ...}` entry, and
+case. Fixed (v3.1) with a second entry point: "+ Add item without a
+file yet" (`addBlankPending()`) pushes a `{files:[], ...}` entry, and
 `renderPending()` shows a file-attach `<input>` either way (blank-state
-messaging when `file` is `null`, filename/size when it's set) alongside
-the same Floor/date/URL-or-type/note fields regardless of whether a file
-is attached yet. `uploadPendingFile()` still requires a file before it
-will actually upload (`canUpload = !!p.file && ...`) - this didn't
-change the "link + screenshot together" design from v3, just the order
-you're allowed to fill things in.
+messaging when `files` is empty, names/total size once some are
+attached) alongside the same Floor/date/URL-or-type/note fields
+regardless of whether anything's attached yet. `uploadPendingFile()`
+still requires at least one file before it will actually upload - this
+didn't change the "link + screenshot together" design from v3, just the
+order you're allowed to fill things in.
+
+**Every `PENDING_FILES` entry holds a `files` array, not a single
+`file`** (v3.2 - Chris's request: upload several screenshots of the same
+Instagram post at once, tagging them all together instead of retyping
+the same URL/note per screenshot). The per-entry `<input type="file"
+multiple>` *appends* to `p.files` on each pick (so attaching more later
+adds rather than replaces); `uploadPendingFile()` loops over all of
+them, uploading each as its own independent Storage object/batch entry
+(own `id`, own `storagePath`) via `FB.uploadFile()` called once per
+file, but all seeded from that one entry's shared
+floor/type/url/date/note. **The bulk "Choose Files" picker is
+unchanged** - `handleFilesPicked()` still creates one pending card PER
+file (each with its own single-item `files` array), since files picked
+there are usually unrelated (a newsletter plus a scan plus a report
+card) and shouldn't share tags by default. There's no per-file removal
+within a multi-file pending card yet - "Remove" drops the whole card:
+add that if Chris asks for it.
 
 ## Mobile upload (read before assuming it "just works")
 

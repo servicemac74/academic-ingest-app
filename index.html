@@ -257,14 +257,14 @@ function renderPending(){
   var html = '';
   PENDING_FILES.forEach(function(p, i){
     html += '<div class="file-item pending" data-pending-index="' + i + '">';
-    if (p.file){
-      html += '<div class="file-name">' + esc(p.file.name) + '</div>';
-      html += '<div class="file-meta" style="margin-bottom:6px;">' + fmtBytes(p.file.size) + '</div>';
+    if (p.files.length){
+      html += '<div class="file-name">' + p.files.map(function(f){ return esc(f.name); }).join(', ') + '</div>';
+      html += '<div class="file-meta" style="margin-bottom:6px;">' + p.files.length + ' file(s), ' + fmtBytes(p.files.reduce(function(s,f){ return s+f.size; },0)) + ' total</div>';
     } else {
-      html += '<div class="file-name">No file attached yet</div>';
-      html += '<div class="file-meta" style="margin-bottom:6px;">Fill in the fields below now if you want - attach a photo/file whenever it\'s ready, it\'s required before this can upload.</div>';
+      html += '<div class="file-name">No files attached yet</div>';
+      html += '<div class="file-meta" style="margin-bottom:6px;">Fill in the fields below now if you want - attach one or more photos/files whenever they\'re ready (all share these same tags), at least one is required before this can upload.</div>';
     }
-    html += '<input type="file" accept=".pdf,.pptx,.ppt,.doc,.docx,image/*" data-pending-file="' + i + '">';
+    html += '<input type="file" multiple accept=".pdf,.pptx,.ppt,.doc,.docx,image/*" data-pending-file="' + i + '">';
     html += '<div class="file-fields">';
     html += '<div><label style="font-size:11px;color:var(--muted);">Floor</label><select data-pending-floor="' + i + '">' +
       Object.keys(FLOOR_LABELS).map(function(k){ return '<option value="'+k+'"'+(p.floor===k?' selected':'')+'>'+esc(FLOOR_LABELS[k])+'</option>'; }).join('') +
@@ -283,8 +283,9 @@ function renderPending(){
     html += '<div class="file-note"><input type="text" placeholder="Optional note" data-pending-note="' + i + '" value="' + esc(p.note||'') + '"></div>';
     html += '<div class="file-controls">';
     html += '<button class="ghost" data-pending-remove="' + i + '">Remove</button>';
-    var canUpload = !!p.file && (p.floor==='enrichment' || p.type);
-    html += '<button class="primary" data-pending-upload="' + i + '" ' + (canUpload?'':'disabled') + '>' + (p.uploading?'Uploading&hellip;':(p.file?'Add to batch':'Attach a file first')) + '</button>';
+    var canUpload = p.files.length>0 && (p.floor==='enrichment' || p.type);
+    var uploadLabel = p.uploading ? 'Uploading&hellip;' : (p.files.length ? ('Add ' + p.files.length + ' file' + (p.files.length>1?'s':'') + ' to batch') : 'Attach a file first');
+    html += '<button class="primary" data-pending-upload="' + i + '" ' + (canUpload?'':'disabled') + '>' + uploadLabel + '</button>';
     html += '</div>';
     if (p.error) html += '<div class="file-meta" style="color:#9B2020; margin-top:6px;">' + esc(p.error) + '</div>';
     html += '</div>';
@@ -294,7 +295,8 @@ function renderPending(){
   el.querySelectorAll('[data-pending-file]').forEach(function(inp){
     inp.onchange = function(){
       if (!inp.files.length) return;
-      PENDING_FILES[+inp.getAttribute('data-pending-file')].file = inp.files[0];
+      var p = PENDING_FILES[+inp.getAttribute('data-pending-file')];
+      p.files = p.files.concat(Array.prototype.slice.call(inp.files)); // append, so picking again adds more rather than replacing
       renderPending();
     };
   });
@@ -322,26 +324,39 @@ function renderPending(){
 }
 
 function handleFilesPicked(fileList){
+  // Bulk picker: one pending card PER file, each tagged separately - this
+  // is the right default when files are usually unrelated (a newsletter
+  // plus a scan plus a report card). Use "+ Add item" instead when
+  // several files share one set of tags (e.g. multiple screenshots of
+  // the same Instagram post).
   Array.prototype.forEach.call(fileList, function(file){
-    PENDING_FILES.push({ file:file, floor:'ingest', type:'', url:'', date:todayStamp(), note:'', uploading:false, error:null });
+    PENDING_FILES.push({ files:[file], floor:'ingest', type:'', url:'', date:todayStamp(), note:'', uploading:false, error:null });
   });
   renderPending();
 }
 
 function addBlankPending(){
-  PENDING_FILES.push({ file:null, floor:'enrichment', type:'', url:'', date:todayStamp(), note:'', uploading:false, error:null });
+  PENDING_FILES.push({ files:[], floor:'enrichment', type:'', url:'', date:todayStamp(), note:'', uploading:false, error:null });
   renderPending();
 }
 
 function uploadPendingFile(i){
   var p = PENDING_FILES[i];
-  if (!p || p.uploading || !p.file) return;
+  if (!p || p.uploading || !p.files.length) return;
   if (p.floor !== 'enrichment' && !p.type) return;
   var child = STATE.activeChild;
   p.uploading = true; p.error = null; renderPending();
-  FB.uploadFile(child, p).then(function(entry){
+  // Every file in this pending card shares the same floor/type/url/date/note -
+  // each still becomes its own independent entry in the batch (own id,
+  // own Storage object), just created from one shared form fill instead
+  // of repeating the same tags per file (Chris's request, 2026-12-01: a
+  // multi-screenshot Instagram post shouldn't need retyping the URL/note
+  // for every screenshot).
+  Promise.all(p.files.map(function(f){
+    return FB.uploadFile(child, { file:f, floor:p.floor, type:p.type, url:p.url, date:p.date, note:p.note });
+  })).then(function(entries){
     var b = ensureBatch(child);
-    b.files.push(entry);
+    entries.forEach(function(entry){ b.files.push(entry); });
     PENDING_FILES.splice(i,1);
     saveLocal(); FB.scheduleWrite(child); render();
   }).catch(function(err){
