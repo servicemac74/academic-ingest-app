@@ -45,8 +45,21 @@ need to work on the app itself.
   Dedicated Firebase project `academic-ingest-app` (not the shared
   `mcdonald-dashboard-01` / `mcdonald-budget-01` projects). Metadata lives
   at `academic/ingest/ISAIAH` and `academic/ingest/LILY` in the Realtime
-  Database (two independent nodes, schema version 2); file bytes live
+  Database (two independent nodes, schema version 3); file bytes live
   under `academic/<CHILD>/<batch>/<fileId>-<name>` in Cloud Storage.
+- **Every file has a Floor (v3, 2026-12-01, Chris's request).** `'ingest'`
+  (default - the Weekly Academic Ingest flow: newsletter/scan/report
+  card/etc.) or `'enrichment'` (the separate Academic Enrichment/RPG
+  floor - deliberately simple: just an optional source URL plus the
+  uploaded file as a backup copy, no further categorization here. "A
+  separate process will review the details loaded into the Academic
+  Enrichment file," per Chris - this app doesn't try to sort that out).
+  Each file also carries a `date` (defaults to today, always editable,
+  on every type) - this is the file's real content date, used for
+  renaming on the way out, deliberately separate from `uploadedAt` (the
+  real technical timestamp). This exists because the first real upload
+  landed named for the *upload* day, not the newsletter's own date -
+  Chris wants to choose it himself instead.
 - **Hosting is GitHub Pages.**
 
 ## Access control (read this before touching Firebase rules)
@@ -121,10 +134,13 @@ same day - see **Access control** above for why, before redoing it.)
 **Does:**
 - Lets Chris switch between Isaiah's and Lily's independent batches, set
   each one's week-of and session-type, and pick any number of files at
-  once (PDF, PPTX, images - a phone photo included) and tag each with a
-  kind (newsletter, teacher app post, homework scan, report
-  card/conference form, benchmark/screener, form/letter, other) before
-  it's uploaded into whichever child's batch is active.
+  once (PDF, PPTX, images - a phone photo included). Each file gets a
+  Floor (Academic Ingest or Academic Enrichment), a content date
+  (defaults to today, editable), and - for Ingest - a kind (newsletter,
+  teacher app post, assignment scan, report card/conference form,
+  benchmark/screener, form/letter, other); Enrichment files instead get
+  an optional source URL. All of this before it's uploaded into whichever
+  child's batch is active.
 - Uploads each tagged file to Cloud Storage and records its metadata
   (name, size, path, child, type, note) in the Realtime Database, synced
   live the same way every other app in this family syncs.

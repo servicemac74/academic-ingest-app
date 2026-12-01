@@ -43,10 +43,13 @@ to find it.
    kids with a per-file `child` tag; v2 split it into
    `STATE.batches.ISAIAH` / `STATE.batches.LILY`, each independently
    synced to `academic/ingest/ISAIAH` / `academic/ingest/LILY`, and
-   dropped the per-file child tag since it's now implicit. `loadLocal()`
-   guards against a stale pre-v2 shape still sitting in a browser's
-   localStorage - don't remove that guard without understanding why it's
-   there.)
+   dropped the per-file child tag since it's now implicit. v3,
+   2026-12-01, added `floor` ('ingest'|'enrichment'), `url` (enrichment
+   only), and `date` (every type, chosen content date, separate from
+   `uploadedAt`) to each file entry - `type` is now only meaningful when
+   `floor==='ingest'`. `loadLocal()` guards against a stale pre-v2 shape
+   still sitting in a browser's localStorage - don't remove that guard
+   without understanding why it's there.)
 8. **Uploaded files are never re-tagged in place.** If a file's type was
    wrong, remove it (`removeStagedFile`, which deletes it from Storage
    too) and re-upload rather than adding an "edit tag" flow - keeps the

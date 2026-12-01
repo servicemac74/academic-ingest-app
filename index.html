@@ -75,8 +75,9 @@ select, .freetext, input[type=text], input[type=date]{font-size:14px; padding:6p
 
 <script>
 // ============================================================================
-// DATA MODEL (v2, 2026-11-30 - Chris's request: per-child batches + week/
-// session-type context, replacing the single shared batch)
+// DATA MODEL (v3, 2026-12-01 - Chris's request: a Floor per file, plus a
+// chosen content date and an optional source URL, on top of the v2
+// per-child-batch split)
 //
 // STATE.activeChild: 'ISAIAH' | 'LILY' - which child's batch the UI is
 // currently showing/editing. STATE.batches.ISAIAH / STATE.batches.LILY
@@ -84,9 +85,7 @@ select, .freetext, input[type=text], input[type=date]{font-size:14px; padding:6p
 // finish and mark Isaiah's week ready while Lily's is still being
 // staged (or vice versa), matching how newsletters actually arrive
 // (often on different days per child - see Academic Ingest Process.md
-// Section 1.3). A file no longer carries its own "which child" tag -
-// that's now implicit in which child's batch it was uploaded into, so
-// there's one less thing to pick per file.
+// Section 1.3).
 //
 // Each batch: { weekOf (YYYY-MM-DD, the Monday of the plan week - see
 // Academic Ingest Process.md Section 1.1 "weekly sheets are always named
@@ -101,14 +100,30 @@ select, .freetext, input[type=text], input[type=date]{font-size:14px; padding:6p
 // plan sheets) - this app only stages and tags; it never does that
 // drafting itself. See README.md.
 //
-// Each file entry: { id, type, originalName, size, storagePath,
-// uploadedAt, note }. type: 'newsletter' (Track 1 weekly teacher
-// newsletter) | 'teacher_post' (CTLS/ParentVue screenshot) | 'scan'
-// (Track 2 completed-work scan) | 'report_card' | 'benchmark' (Track 3:
-// DRC BEACON / GKIDS / Amira / ORF / Fact Fluency) | 'form' (Track 4:
-// permission slips, letters, waivers) | 'other'.
+// Each file entry: { id, floor, type, url, date, originalName, size,
+// storagePath, uploadedAt, note }. The child is implicit (which batch
+// the file is in); the week/session context is implicit (the batch it's
+// in). floor: 'ingest' (the Weekly Academic Ingest floor this app was
+// built for) | 'enrichment' (the separate Academic Enrichment / RPG
+// floor - Chris's call, 2026-12-01: keep this binary for now, "a
+// separate process will review the details loaded into the Academic
+// Enrichment file" rather than this app doing any further
+// categorization). type (only meaningful for floor:'ingest'):
+// 'newsletter' (Track 1 weekly teacher newsletter) | 'teacher_post'
+// (CTLS/ParentVue screenshot) | 'scan' (Track 2 completed-work scan,
+// labeled "Assignment scan") | 'report_card' | 'benchmark' (Track 3: DRC
+// BEACON / GKIDS / Amira / ORF / Fact Fluency) | 'form' (Track 4:
+// permission slips, letters, waivers) | 'other'. url (only shown for
+// floor:'enrichment', optional): a source link (e.g. an Instagram post)
+// - kept alongside an uploaded screenshot as a backup copy of the actual
+// content, since a bare link can go stale if the post is deleted or the
+// account goes private. date (every file, defaults to today, editable):
+// the file's real content date, used by pull-batch.js for renaming -
+// deliberately separate from uploadedAt (the real technical upload
+// timestamp, never shown as editable) since those can differ a lot (a
+// newsletter uploaded several days late, for instance).
 // ============================================================================
-var SCHEMA_VERSION = 2;
+var SCHEMA_VERSION = 3;
 var CHILDREN = ['ISAIAH', 'LILY'];
 var STATE = { activeChild: 'ISAIAH', batches: { ISAIAH: null, LILY: null } };
 var PENDING_FILES = []; // transient, never saved - files picked but not yet tagged+uploaded
@@ -116,10 +131,11 @@ var PENDING_FILES = []; // transient, never saved - files picked but not yet tag
 var CHILD_LABELS = { ISAIAH: 'Isaiah (Gr. 2, Scheiwe)', LILY: 'Lily (K, Apodaca)' };
 var CHILD_SHORT = { ISAIAH: 'Isaiah', LILY: 'Lily' };
 var SESSION_TYPE_LABELS = { 'new': 'New session — starting this week fresh', supplemental: 'Adding to this week — supplemental upload' };
+var FLOOR_LABELS = { ingest: 'Academic Ingest', enrichment: 'Academic Enrichment' };
 var TYPE_LABELS = {
   newsletter: 'Weekly newsletter',
   teacher_post: 'Teacher app post (CTLS/ParentVue) screenshot',
-  scan: 'Scan of completed schoolwork',
+  scan: 'Assignment scan',
   report_card: 'Report card / conference form',
   benchmark: 'Benchmark or screener (DRC, GKIDS, Amira, ORF, Fact Fluency)',
   form: 'Permission slip / letter / one-off form',
@@ -136,6 +152,7 @@ function mostRecentMonday(){
   d.setDate(d.getDate() - diff);
   return d.toISOString().slice(0,10);
 }
+function todayStamp(){ var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 
 function emptyBatch(){ return { weekOf: mostRecentMonday(), sessionType: 'new', startedAt: new Date().toISOString(), status: 'staging', readyAt: null, files: [] }; }
 function ensureBatch(child){ if (!STATE.batches[child]) STATE.batches[child] = emptyBatch(); return STATE.batches[child]; }
@@ -195,8 +212,11 @@ function render(){
     b.files.forEach(function(f){
       html += '<div class="file-item staged">';
       html += '<div class="file-name">' + esc(f.originalName) + '</div>';
-      html += '<div class="file-meta">' + fmtBytes(f.size) + ' &middot; uploaded ' + esc(new Date(f.uploadedAt).toLocaleString()) + '</div>';
-      html += '<div style="margin-top:6px;"><span class="tag ok">' + esc(TYPE_LABELS[f.type]||f.type) + '</span></div>';
+      html += '<div class="file-meta">' + fmtBytes(f.size) + ' &middot; uploaded ' + esc(new Date(f.uploadedAt).toLocaleString()) + ' &middot; date ' + esc(f.date||'(none)') + '</div>';
+      html += '<div style="margin-top:6px;"><span class="tag ok">' + esc(FLOOR_LABELS[f.floor]||f.floor) + '</span> ';
+      if (f.floor==='ingest') html += '<span class="tag ok">' + esc(TYPE_LABELS[f.type]||f.type) + '</span>';
+      html += '</div>';
+      if (f.url) html += '<div class="file-meta" style="margin-top:6px;">URL: <a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.url) + '</a></div>';
       if (f.note) html += '<div class="file-meta" style="margin-top:6px;">Note: ' + esc(f.note) + '</div>';
       html += '<div class="file-controls"><button class="ghost" data-remove-staged="' + f.id + '">Remove</button></div>';
       html += '</div>';
@@ -238,21 +258,40 @@ function renderPending(){
     html += '<div class="file-item pending" data-pending-index="' + i + '">';
     html += '<div class="file-name">' + esc(p.file.name) + '</div>';
     html += '<div class="file-meta">' + fmtBytes(p.file.size) + '</div>';
-    html += '<div class="file-fields full">';
-    html += '<select data-pending-type="' + i + '"><option value="">What kind of file?</option>' +
-      Object.keys(TYPE_LABELS).map(function(k){ return '<option value="'+k+'"'+(p.type===k?' selected':'')+'>'+esc(TYPE_LABELS[k])+'</option>'; }).join('') +
-      '</select>';
+    html += '<div class="file-fields">';
+    html += '<div><label style="font-size:11px;color:var(--muted);">Floor</label><select data-pending-floor="' + i + '">' +
+      Object.keys(FLOOR_LABELS).map(function(k){ return '<option value="'+k+'"'+(p.floor===k?' selected':'')+'>'+esc(FLOOR_LABELS[k])+'</option>'; }).join('') +
+      '</select></div>';
+    html += '<div><label style="font-size:11px;color:var(--muted);">Date (defaults to today &ndash; correct it to the real date if uploading late)</label><input type="date" data-pending-date="' + i + '" value="' + esc(p.date||todayStamp()) + '"></div>';
     html += '</div>';
+    if (p.floor === 'enrichment'){
+      html += '<div class="file-note"><input type="text" placeholder="Source URL (optional) - e.g. the Instagram post link" data-pending-url="' + i + '" value="' + esc(p.url||'') + '"></div>';
+    } else {
+      html += '<div class="file-fields full">';
+      html += '<select data-pending-type="' + i + '"><option value="">What kind of file?</option>' +
+        Object.keys(TYPE_LABELS).map(function(k){ return '<option value="'+k+'"'+(p.type===k?' selected':'')+'>'+esc(TYPE_LABELS[k])+'</option>'; }).join('') +
+        '</select>';
+      html += '</div>';
+    }
     html += '<div class="file-note"><input type="text" placeholder="Optional note" data-pending-note="' + i + '" value="' + esc(p.note||'') + '"></div>';
     html += '<div class="file-controls">';
     html += '<button class="ghost" data-pending-remove="' + i + '">Remove</button>';
-    html += '<button class="primary" data-pending-upload="' + i + '" ' + (p.type?'':'disabled') + '>' + (p.uploading?'Uploading&hellip;':'Add to batch') + '</button>';
+    html += '<button class="primary" data-pending-upload="' + i + '" ' + ((p.floor==='enrichment'||p.type)?'':'disabled') + '>' + (p.uploading?'Uploading&hellip;':'Add to batch') + '</button>';
     html += '</div>';
     if (p.error) html += '<div class="file-meta" style="color:#9B2020; margin-top:6px;">' + esc(p.error) + '</div>';
     html += '</div>';
   });
   el.innerHTML = html;
 
+  el.querySelectorAll('[data-pending-floor]').forEach(function(sel){
+    sel.onchange = function(){ PENDING_FILES[+sel.getAttribute('data-pending-floor')].floor = sel.value; renderPending(); };
+  });
+  el.querySelectorAll('[data-pending-date]').forEach(function(inp){
+    inp.onchange = function(){ PENDING_FILES[+inp.getAttribute('data-pending-date')].date = inp.value; };
+  });
+  el.querySelectorAll('[data-pending-url]').forEach(function(inp){
+    inp.oninput = function(){ PENDING_FILES[+inp.getAttribute('data-pending-url')].url = inp.value; };
+  });
   el.querySelectorAll('[data-pending-type]').forEach(function(sel){
     sel.onchange = function(){ PENDING_FILES[+sel.getAttribute('data-pending-type')].type = sel.value; renderPending(); };
   });
@@ -269,14 +308,15 @@ function renderPending(){
 
 function handleFilesPicked(fileList){
   Array.prototype.forEach.call(fileList, function(file){
-    PENDING_FILES.push({ file:file, type:'', note:'', uploading:false, error:null });
+    PENDING_FILES.push({ file:file, floor:'ingest', type:'', url:'', date:todayStamp(), note:'', uploading:false, error:null });
   });
   renderPending();
 }
 
 function uploadPendingFile(i){
   var p = PENDING_FILES[i];
-  if (!p || !p.type || p.uploading) return;
+  if (!p || p.uploading) return;
+  if (p.floor !== 'enrichment' && !p.type) return;
   var child = STATE.activeChild;
   p.uploading = true; p.error = null; renderPending();
   FB.uploadFile(child, p).then(function(entry){
@@ -409,7 +449,7 @@ var FB = (function(){
     var path = 'academic/' + child + '/' + batchId.replace(/[^0-9]/g,'') + '/' + fileId + '-' + _sanitizeName(pending.file.name);
     var ref = _storage.ref().child(path);
     return ref.put(pending.file).then(function(){
-      return { id: fileId, type: pending.type, originalName: pending.file.name, size: pending.file.size, storagePath: path, uploadedAt: new Date().toISOString(), note: pending.note||'' };
+      return { id: fileId, floor: pending.floor||'ingest', type: pending.type||'', url: pending.url||'', date: pending.date||todayStamp(), originalName: pending.file.name, size: pending.file.size, storagePath: path, uploadedAt: new Date().toISOString(), note: pending.note||'' };
     });
   }
   function deleteFile(path){
