@@ -78,6 +78,17 @@ to find it.
     these back into single shared variables - that's exactly what v1 did,
     and it's what made "mark Isaiah ready without touching Lily"
     impossible.
+11. **`academic/history/<CHILD>` is read-only from this app's side.**
+    `HISTORY` (global, per-child array, newest-first) is populated only
+    by `FB._initHistory()`'s listener - this app must never write to that
+    path. `academic-ingest-ops`'s `pull-batch.js` owns the write, using
+    `ref.push()` right before it clears the live batch, so Firebase keys
+    each record by push ID - that's why `_historyArr()` just takes
+    `Object.values()` instead of reusing `_fbArr()` (which only recognizes
+    plain numeric keys). Don't fold `HISTORY` into `STATE`/`saveLocal()` -
+    it's intentionally not persisted locally or bumped with
+    `SCHEMA_VERSION`, since it's a passive mirror of another script's
+    writes, not this app's own state.
 
 ## Where things live (don't duplicate into this repo)
 

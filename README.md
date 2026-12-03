@@ -172,9 +172,13 @@ same day - see **Access control** above for why, before redoing it.)
   Since the rules are open (no auth - see **Access control**), this
   script is a plain Node script against Firebase's REST API, no service
   account needed.
-- **Cross-batch history.** Like `budget-ingest-app`, there's only ever
-  one current batch per child. Nothing here keeps a record of past
-  batches once "Start over" clears one.
+- **Writing its own history.** This app reads `academic/history/<CHILD>`
+  (see "This week history card" below) but never writes it -
+  `academic-ingest-ops`'s `pull-batch.js` writes those records, right
+  before it clears a child's live batch. If that script stops running
+  (or stops writing history), this app's "This week" card just stays
+  empty - it has no fallback that reconstructs history from the current
+  batch.
 
 ## Fields before file, and multiple files per entry (v3.1-3.2, 2026-12-01, Chris's requests)
 
@@ -263,6 +267,32 @@ FILE(S) - now, or whenever they're ready" with the file input last.
 Same for the bulk "Choose Files" cards (file already attached, so this
 is cosmetic there, but keeps both paths visually consistent). Verified
 end to end - order renders correctly, full upload still works.
+
+## This week history card (v3.6, 2026-12-02, Chris's request)
+
+Chris wanted "a window into their overall learning experience" - a view of
+what's been ingested/created for the week, without having to remember what
+he already pulled. Scoped down to a buildable first piece: a read-only
+**"This week"** card per child, listing every `pull-batch.js` run
+(pulled date, week-of, session type, ingest/enrichment counts, and each
+file's name/floor/type/note), newest first, with the current ISO week
+(Monday start, `mostRecentMonday()`) highlighted.
+
+Chris chose the architecture himself when asked "do we need to keep files
+in Firebase to make this happen, or a realtime database that holds the
+information": **Realtime Database records, not kept files** - the local
+archive already preserves the real files, and keeping them in Firebase
+longer than needed re-opens the privacy trade-off "Access control" already
+settled against. So `pull-batch.js` writes a lightweight metadata-only
+record to `academic/history/<CHILD>` (via `ref.push()`, non-fatal if it
+fails - never blocks the real pull/cleanup) right before it clears the
+live batch; this app only ever reads that path (`FB._initHistory()`,
+`HISTORY` global, `renderHistoryCard()`). See `academic-ingest-ops`'s own
+README/AGENTS for the write side. Two later pieces Chris named but hasn't
+asked for yet, out of scope here: a "digest writeback" showing actual
+*created* content (changelog highlights, due dates), and a
+milestones/goals system spanning 2026-2027 - both need their own scoping
+conversation before building.
 
 ## Mobile upload (read before assuming it "just works")
 
