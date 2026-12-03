@@ -78,7 +78,16 @@ to find it.
     these back into single shared variables - that's exactly what v1 did,
     and it's what made "mark Isaiah ready without touching Lily"
     impossible.
-11. **`academic/history/<CHILD>` is read-only from this app's side.**
+11. **`calendar.html` is read-only, full stop - it must never call `.set()` or
+    `.push()` against Firebase.** It only listens to `academic/ingest/<CHILD>`
+    and `academic/history/<CHILD>`, the same two paths `index.html` owns and
+    writes to; `calendar.html` is just a second view over that same data,
+    not a second writer. Its disabled "Goals & milestones" toggle must stay
+    disabled until `APP TEMPLATES/family-goals-system/DISCO - 26.12.03 -
+    goals, projects, missions, tasks system scoping.md` (in the vault)
+    answers how that data actually ties to the Obsidian vault and the
+    SharePoint tracker - don't wire it to a guessed-at Firebase path.
+12. **`academic/history/<CHILD>` is read-only from this app's side.**
     `HISTORY` (global, per-child array, newest-first) is populated only
     by `FB._initHistory()`'s listener - this app must never write to that
     path. `academic-ingest-ops`'s `pull-batch.js` owns the write, using

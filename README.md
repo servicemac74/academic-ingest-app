@@ -294,6 +294,35 @@ asked for yet, out of scope here: a "digest writeback" showing actual
 milestones/goals system spanning 2026-2027 - both need their own scoping
 conversation before building.
 
+## Calendar view (v3.7, 2026-12-03, Chris's request)
+
+A second page, `calendar.html`, linked from the main page's header ("Calendar
+→" / "← Upload"). Chris asked for "a calendar... where you can toggle on and
+off certain kinds of events" after seeing the "This week" card, since he
+wanted both kids on one view rather than switching tabs. It's a month-view
+grid, **read-only** (it never writes to Firebase - same open-rules Database,
+just listened to, never `.set()`/`.push()`'d from this page): one event per
+file, from both `academic/ingest/<CHILD>` (the live staged/ready batch, if
+any) and `academic/history/<CHILD>` (past `pull-batch.js` runs), placed on
+that file's own chosen content date (`f.date`), not the upload/pull
+timestamp. Toggle chips filter by child (Isaiah/Lily, each with its own
+color) and by Floor (Ingest/Enrichment); clicking a day shows full file
+details - name, floor, type, week-of, staged-vs-pulled status, note - in a
+panel below the grid.
+
+**The "Goals & milestones" toggle is a disabled placeholder, not a stub to
+finish later without more design.** Chris's actual ask ("school-related
+events, academic enrichment events, goals, timelines") turned out to include
+a goal/milestone system meant to tie into goals already tracked in his
+Obsidian vault *and* in the SharePoint MCD tracker - real cross-system
+integration, not just another Firebase path this app could own outright. That
+got split into its own scoping page rather than guessed at here: see
+`APP TEMPLATES/family-goals-system/DISCO - 26.12.03 - goals, projects,
+missions, tasks system scoping.md` in the vault. Don't wire this toggle up to
+real data until that page says how vault/tracker tying actually works - it
+may well mean this toggle's data doesn't live in this app's Firebase project
+at all.
+
 ## Mobile upload (read before assuming it "just works")
 
 The file input (`<input type="file" multiple accept="...">`) deliberately
