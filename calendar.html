@@ -64,6 +64,9 @@ button.primary{background:var(--accent); color:var(--accent-ink); border-color:v
 .tag.ok{background:#8BBD93; color:#fff;}
 .tag.staged{background:var(--warn-border,#C9A52B); color:#fff;}
 .empty{color:var(--muted); font-size:13px; font-style:italic;}
+.flag-item{border:1px solid var(--border); border-left:4px solid var(--warn-border,#C9A52B); border-radius:8px; padding:10px; margin-bottom:8px; background:#FFFBEF;}
+.flag-item .file-name{font-size:13px; font-weight:600;}
+.flag-item .file-meta{font-size:12px; color:var(--muted); margin-top:2px;}
 </style>
 </head>
 <body>
@@ -120,7 +123,16 @@ function mondayIndex(jsDay){ return jsDay===0 ? 6 : jsDay-1; } // Mon=0..Sun=6, 
 var LIVE = { ISAIAH: null, LILY: null };
 var HISTORY = { ISAIAH: [], LILY: [] };
 var HIGHLIGHTS = { ISAIAH: [], LILY: [] };
+// FLAGS (added 2026-12-03, Chris's request): items a drafting pass (or an ad
+// hoc note) found real evidence for, but which never got one confirmed date -
+// a date range pending confirmation, or no date info at all. Written by the
+// sibling write-week-flags.js, same non-destructive push-ID shape as
+// HIGHLIGHTS. Never shown on the day grid (there's no single day to put them
+// on) - shown in their own list below it instead, so they stop vanishing
+// entirely the way they did before this existed.
+var FLAGS = { ISAIAH: [], LILY: [] };
 var SOURCE_CLASS_LABELS = { assignment: 'School due date', task: 'Task', goal: 'Goal' };
+var FLAG_REASON_LABELS = { window: 'Date range given, not confirmed to one day', 'not-stated': 'No date given' };
 
 var today = new Date();
 var CAL = {
@@ -130,7 +142,8 @@ var CAL = {
   filters: {
     children: { ISAIAH: true, LILY: true },
     floors: { ingest: true, enrichment: true },
-    dueDates: true
+    dueDates: true,
+    needsDate: true
   }
 };
 
@@ -165,6 +178,16 @@ function visibleEvents(events){
     if (e.kind === 'highlight') return CAL.filters.dueDates;
     return CAL.filters.floors[e.floor];
   });
+}
+
+function visibleFlags(){
+  if (!CAL.filters.needsDate) return [];
+  var out = [];
+  CHILDREN.forEach(function(child){
+    if (!CAL.filters.children[child]) return;
+    (FLAGS[child]||[]).forEach(function(f){ out.push({ child: child, label: f.label, reason: f.reason, windowStart: f.windowStart, windowEnd: f.windowEnd, note: f.note||'', weekOf: f.weekOf, sourceClass: f.sourceClass||'assignment' }); });
+  });
+  return out;
 }
 
 function eventsByDate(events){
@@ -205,6 +228,7 @@ function render(){
   html += '</div></div>';
   html += '<div class="filter-group"><div class="filter-label">Due dates</div><div class="filter-row">';
   html += '<label class="chip-toggle duedate' + (CAL.filters.dueDates?' on':'') + '"><input type="checkbox" data-filter-duedate ' + (CAL.filters.dueDates?'checked':'') + '>From this week\'s newsletters</label>';
+  html += '<label class="chip-toggle duedate' + (CAL.filters.needsDate?' on':'') + '"><input type="checkbox" data-filter-needsdate ' + (CAL.filters.needsDate?'checked':'') + '>Needs a date (unconfirmed)</label>';
   html += '<label class="chip-toggle disabled" title="Being scoped separately - will tie into Obsidian vault goals and the SharePoint tracker too, see README"><input type="checkbox" disabled>Goals &amp; milestones (coming soon)</label>';
   html += '</div></div>';
   html += '</div>';
@@ -213,6 +237,7 @@ function render(){
   html += '</div>';
 
   html += renderDayPanel(byDate);
+  html += renderFlagsList();
 
   main.innerHTML = html;
   wireEvents();
@@ -288,6 +313,29 @@ function renderDayPanel(byDate){
   return html;
 }
 
+function renderFlagsList(){
+  var flags = visibleFlags();
+  var html = '<div class="card"><h2>Needs a date</h2>';
+  if (!CAL.filters.needsDate){
+    html += '<div class="empty">Hidden - turn on "Needs a date" above to show these.</div>';
+  } else if (!flags.length){
+    html += '<div class="empty">Nothing flagged right now for the children shown.</div>';
+  } else {
+    flags.forEach(function(f){
+      html += '<div class="flag-item">';
+      html += '<div class="file-name">' + esc(CHILD_SHORT[f.child]) + ' &middot; ' + esc(f.label) + '</div>';
+      html += '<div class="file-meta">' + esc(FLAG_REASON_LABELS[f.reason]||f.reason);
+      if (f.reason === 'window' && f.windowStart && f.windowEnd) html += ' &middot; ' + esc(f.windowStart) + ' to ' + esc(f.windowEnd);
+      if (f.weekOf) html += ' &middot; week of ' + esc(f.weekOf);
+      html += '</div>';
+      if (f.note) html += '<div class="file-meta" style="margin-top:6px; white-space:pre-wrap;">' + esc(f.note) + '</div>';
+      html += '</div>';
+    });
+  }
+  html += '</div>';
+  return html;
+}
+
 function wireEvents(){
   var main = document.getElementById('main');
   main.querySelectorAll('[data-cal-prev]').forEach(function(b){ b.onclick = function(){ shiftMonth(-1); }; });
@@ -297,6 +345,7 @@ function wireEvents(){
   main.querySelectorAll('[data-filter-child]').forEach(function(cb){ cb.onchange = function(){ CAL.filters.children[cb.getAttribute('data-filter-child')] = cb.checked; render(); }; });
   main.querySelectorAll('[data-filter-floor]').forEach(function(cb){ cb.onchange = function(){ CAL.filters.floors[cb.getAttribute('data-filter-floor')] = cb.checked; render(); }; });
   main.querySelectorAll('[data-filter-duedate]').forEach(function(cb){ cb.onchange = function(){ CAL.filters.dueDates = cb.checked; render(); }; });
+  main.querySelectorAll('[data-filter-needsdate]').forEach(function(cb){ cb.onchange = function(){ CAL.filters.needsDate = cb.checked; render(); }; });
 }
 
 function shiftMonth(delta){
@@ -335,7 +384,7 @@ function initFirebase(){
     firebase.initializeApp(_config);
     var db = firebase.database();
     _setStatus('syncing','loading...');
-    var pending = CHILDREN.length * 3;
+    var pending = CHILDREN.length * 4;
     function done(){ pending--; if (pending<=0) _setStatus('synced','synced'); }
     CHILDREN.forEach(function(child){
       db.ref('academic/ingest/' + child).on('value', function(snap){
@@ -351,6 +400,12 @@ function initFirebase(){
         // Same push-ID-keyed shape as academic/history - written by
         // write-week-highlights.js, not this page.
         HIGHLIGHTS[child] = _historyArr(snap.val());
+        render(); done();
+      }, function(){ done(); });
+      db.ref('academic/weekFlags/' + child).on('value', function(snap){
+        // Same push-ID-keyed shape - written by write-week-flags.js, not
+        // this page.
+        FLAGS[child] = _historyArr(snap.val());
         render(); done();
       }, function(){ done(); });
     });
