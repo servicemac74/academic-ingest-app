@@ -44,6 +44,7 @@ textarea{resize:vertical;}
 .file-item.staged{background:var(--ok-bg); border-color:#8BBD93;}
 .file-name{font-size:13px; font-weight:600; word-break:break-all;}
 .file-meta{font-size:12px; color:var(--muted); margin-top:2px;}
+.step-label{font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--accent); margin-bottom:6px;}
 .file-fields{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;}
 .file-fields.full{grid-template-columns:1fr;}
 .file-note{margin-top:8px;}
@@ -258,14 +259,7 @@ function renderPending(){
   var html = '';
   PENDING_FILES.forEach(function(p, i){
     html += '<div class="file-item pending" data-pending-index="' + i + '">';
-    if (p.files.length){
-      html += '<div class="file-name">' + p.files.map(function(f){ return esc(f.name); }).join(', ') + '</div>';
-      html += '<div class="file-meta" style="margin-bottom:6px;">' + p.files.length + ' file(s), ' + fmtBytes(p.files.reduce(function(s,f){ return s+f.size; },0)) + ' total</div>';
-    } else {
-      html += '<div class="file-name">No files attached yet</div>';
-      html += '<div class="file-meta" style="margin-bottom:6px;">Fill in the fields below now if you want - attach one or more photos/files whenever they\'re ready (all share these same tags), at least one is required before this can upload.</div>';
-    }
-    html += '<input type="file" multiple accept=".pdf,.pptx,.ppt,.doc,.docx,image/*" data-pending-file="' + i + '">';
+    html += '<div class="step-label">1. What is this?</div>';
     html += '<div class="file-fields">';
     html += '<div><label style="font-size:11px;color:var(--muted);">Floor</label><select data-pending-floor="' + i + '">' +
       Object.keys(FLOOR_LABELS).map(function(k){ return '<option value="'+k+'"'+(p.floor===k?' selected':'')+'>'+esc(FLOOR_LABELS[k])+'</option>'; }).join('') +
@@ -286,6 +280,14 @@ function renderPending(){
     } else {
       html += '<div class="file-note"><input type="text" placeholder="Optional note" data-pending-note="' + i + '" value="' + esc(p.note||'') + '"></div>';
     }
+    html += '<div class="step-label" style="margin-top:14px;">2. Attach the file(s) &ndash; now, or whenever they\'re ready</div>';
+    if (p.files.length){
+      html += '<div class="file-name">' + p.files.map(function(f){ return esc(f.name); }).join(', ') + '</div>';
+      html += '<div class="file-meta" style="margin-bottom:6px;">' + p.files.length + ' file(s), ' + fmtBytes(p.files.reduce(function(s,f){ return s+f.size; },0)) + ' total &middot; pick again to add more</div>';
+    } else {
+      html += '<div class="file-meta" style="margin-bottom:6px;">Nothing attached yet - at least one file is required before this can upload, but everything above is saved as you type regardless.</div>';
+    }
+    html += '<input type="file" multiple accept=".pdf,.pptx,.ppt,.doc,.docx,image/*" data-pending-file="' + i + '">';
     html += '<div class="file-controls">';
     html += '<button class="ghost" data-pending-remove="' + i + '">Remove</button>';
     var canUpload = p.files.length>0 && (p.floor==='enrichment' || p.type);

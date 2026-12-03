@@ -1,5 +1,9 @@
 # academic-ingest-app
 
+Cross-component process upgrades for this uploader and the companion local
+ops app are recorded in
+`C:\Users\dad\Documents\MAC-APPS-LOCAL-OPS\academic-ingest-ops\FEATURE-PROCESS-IMPROVEMENTS.md`.
+
 A mobile-friendly web portal for staging the inputs to Chris's weekly
 **Academic Ingest** process (the "KIDS: acad & rec" claude.ai Project
 workflow - Workflow Spec v5.0). Chris uploads newsletters, teacher
@@ -243,6 +247,22 @@ yet-created repository of goals, aspirations, and designs for future
 enrichment for the kids," which hasn't been scoped, let alone built).
 This field just makes sure the raw material for that future process
 isn't lost at capture time.
+
+## Tag-first field order (v3.5, 2026-12-02, Chris's request)
+
+Chris's own words: *"I almost don't know what to actually put in... I
+just feel like I shouldn't have to choose a file in order to start the
+process of categorizing what it's going to look like."* The blank-start
+flow already didn't require a file first, but the file-attach `<input>`
+still rendered FIRST in the pending card, ahead of Floor/date/type-or-
+URL/note - visually backwards from the "decide what this is, then
+attach it" mental model, even though nothing was technically gated on
+it. Reordered: each pending card now opens with a bold "1. WHAT IS
+THIS?" label followed by all the tagging fields, then "2. ATTACH THE
+FILE(S) - now, or whenever they're ready" with the file input last.
+Same for the bulk "Choose Files" cards (file already attached, so this
+is cosmetic there, but keeps both paths visually consistent). Verified
+end to end - order renders correctly, full upload still works.
 
 ## Mobile upload (read before assuming it "just works")
 

@@ -1,5 +1,9 @@
 # AGENTS.md — academic-ingest-app
 
+For changes that affect how uploaded source files are classified or consumed
+by the downstream ACAD workflow, consult the shared feature-upgrade record at
+`C:\Users\dad\Documents\MAC-APPS-LOCAL-OPS\academic-ingest-ops\FEATURE-PROCESS-IMPROVEMENTS.md`.
+
 Model-neutral editing instructions for this repo. Applies to any coding
 assistant (Claude, Codex, or otherwise). Read [`README.md`](README.md)
 first for architecture/data-model/access-control; this file is the rules
