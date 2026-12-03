@@ -66,7 +66,10 @@ textarea{resize:vertical;}
 <body>
 <header>
   <h1>Academic Ingest</h1>
-  <div class="sync-badge"><span class="sync-dot" id="syncBadge" data-state="offline"></span><span id="syncLabel">offline</span></div>
+  <div style="display:flex; align-items:center; gap:14px;">
+    <a href="calendar.html" style="font-size:13px; color:var(--accent); text-decoration:none; font-weight:600;">Calendar &rarr;</a>
+    <div class="sync-badge"><span class="sync-dot" id="syncBadge" data-state="offline"></span><span id="syncLabel">offline</span></div>
+  </div>
 </header>
 <main id="main"></main>
 
