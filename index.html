@@ -129,6 +129,11 @@ var SCHEMA_VERSION = 3;
 var CHILDREN = ['ISAIAH', 'LILY'];
 var STATE = { activeChild: 'ISAIAH', batches: { ISAIAH: null, LILY: null } };
 var PENDING_FILES = []; // transient, never saved - files picked but not yet tagged+uploaded
+// HISTORY: read-only, Firebase-populated, never saved locally and never written
+// by this app directly - pull-batch.js writes academic/history/<CHILD> records
+// right before it clears a child's live batch (2026-12-02, Chris's request: a
+// "This Week" view of what's been ingested/created). Newest-first per child.
+var HISTORY = { ISAIAH: [], LILY: [] };
 
 var CHILD_LABELS = { ISAIAH: 'Isaiah (Gr. 2, Scheiwe)', LILY: 'Lily (K, Apodaca)' };
 var CHILD_SHORT = { ISAIAH: 'Isaiah', LILY: 'Lily' };
@@ -231,6 +236,8 @@ function render(){
     html += '<div class="card"><h2>Status</h2><div class="pill">Ready for Claude</div><div class="file-meta" style="margin-top:8px;">Marked ready ' + esc(new Date(b.readyAt).toLocaleString()) + ' &middot; week of ' + esc(b.weekOf) + ' &middot; ' + esc(SESSION_TYPE_LABELS[b.sessionType]||b.sessionType) + '. A Claude Code session will read this batch next time you ask it to run the ingest.</div></div>';
   }
 
+  html += renderHistoryCard(child);
+
   main.innerHTML = html;
   renderPending();
 
@@ -250,6 +257,39 @@ function render(){
   if (weekOfInput) weekOfInput.onchange = function(){ var bb = ensureBatch(child); bb.weekOf = weekOfInput.value; saveLocal(); FB.scheduleWrite(child); };
   var sessionTypeInput = document.getElementById('sessionTypeInput');
   if (sessionTypeInput) sessionTypeInput.onchange = function(){ var bb = ensureBatch(child); bb.sessionType = sessionTypeInput.value; saveLocal(); FB.scheduleWrite(child); };
+}
+
+function renderHistoryCard(child){
+  var entries = HISTORY[child] || [];
+  var html = '<div class="card"><h2>This week &mdash; ' + esc(CHILD_SHORT[child]) + ' <span class="section-count">(' + entries.length + ')</span></h2>';
+  if (!entries.length){
+    html += '<div class="empty">Nothing pulled yet for ' + esc(CHILD_SHORT[child]) + '. A record appears here each time a Claude Code session pulls a &ldquo;ready&rdquo; batch.</div>';
+    html += '</div>';
+    return html;
+  }
+  var curWeek = mostRecentMonday();
+  entries.forEach(function(h){
+    var isThisWeek = h.weekOf === curWeek;
+    html += '<div class="file-item' + (isThisWeek ? ' staged' : '') + '">';
+    html += '<div class="file-name">Week of ' + esc(h.weekOf||'(none)') + (isThisWeek ? ' <span class="tag ok">this week</span>' : '') + '</div>';
+    html += '<div class="file-meta">Pulled ' + esc(h.pulledAt ? new Date(h.pulledAt).toLocaleString() : '(unknown)') + ' &middot; ' + esc(SESSION_TYPE_LABELS[h.sessionType]||h.sessionType||'(unknown session type)') + '</div>';
+    var counts = h.counts || {};
+    html += '<div style="margin-top:6px;"><span class="tag ok">' + (counts.ingest||0) + ' ingest</span> <span class="tag ok">' + (counts.enrichment||0) + ' enrichment</span></div>';
+    var files = h.files || [];
+    if (files.length){
+      html += '<div class="file-meta" style="margin-top:8px;">';
+      html += files.map(function(f){
+        var label = esc(FLOOR_LABELS[f.floor]||f.floor||'');
+        if (f.floor === 'ingest' && f.type) label += ' &middot; ' + esc(TYPE_LABELS[f.type]||f.type);
+        var extra = f.note ? ' &mdash; ' + esc(f.note) : '';
+        return '&bull; ' + esc(f.originalName||'(unnamed)') + ' (' + label + ')' + extra;
+      }).join('<br>');
+      html += '</div>';
+    }
+    html += '</div>';
+  });
+  html += '</div>';
+  return html;
 }
 
 function renderPending(){
@@ -557,10 +597,32 @@ var FB = (function(){
       }
     }).catch(function(){ _setStatus('offline','offline'); });
   }
+  function _historyArr(val){
+    // academic/history/<CHILD> is written with ref.push() (see
+    // pull-batch.js), so Firebase keys it by push ID (e.g.
+    // "-P7u1-YEZYeCpiWhSeeF"), not a plain numeric index - _fbArr() only
+    // recognizes digit-only keys, so it would wrongly return [] here.
+    // Just take the object's values; display order is re-sorted by
+    // pulledAt below anyway.
+    if (!val || typeof val !== 'object') return [];
+    return Object.keys(val).map(function(k){ return val[k]; });
+  }
+  function _initHistory(child){
+    // Read-only: this app never writes academic/history/<CHILD> itself -
+    // pull-batch.js does, right before clearing the live batch.
+    var ref = _db.ref('academic/history/' + child);
+    ref.on('value', function(snap){
+      var raw = _historyArr(snap.val());
+      raw.sort(function(a,b){ return (b && b.pulledAt ? b.pulledAt : '').localeCompare(a && a.pulledAt ? a.pulledAt : ''); });
+      HISTORY[child] = raw;
+      render();
+    }, function(){ /* ignore read errors - history is a nice-to-have view, never blocks the core app */ });
+  }
   function _initData(){
     _db = firebase.database(); _storage = firebase.storage();
     _initialized = true; _setStatus('syncing','loading...');
     CHILDREN.forEach(_initChild);
+    CHILDREN.forEach(_initHistory);
     _setStatus('synced','synced');
   }
   function init(){
