@@ -323,19 +323,24 @@ real data until that page says how vault/tracker tying actually works - it
 may well mean this toggle's data doesn't live in this app's Firebase project
 at all.
 
-**Related gap, flagged by Chris the same day, not yet built:** the calendar
-currently only shows *that a file was ingested* on a date (e.g. "2 documents
-on Nov 30") — it has no visibility into what those files actually *say*. A
-weekly newsletter's own due dates, upcoming events, or this week's focus
-skills never reach the calendar, even though the drafting pass already
-extracts exactly this kind of thing (Sheet 3 `Assignments`, the weekly
-plan's `MY DUE DATES` section) — that data just never gets written anywhere
-this app can read. See `academic-ingest-ops/FEATURE-PROCESS-IMPROVEMENTS.md`
-→ "Upgrade: write this week's key dates to Firebase for calendar display"
-for the planned fix: the drafting pass writes a compact `academic/
-weekHighlights/<CHILD>` record after each session, and `calendar.html` gets
-a new chip type to render it. Documented, not built - no `weekHighlights`
-path exists yet, and this page has no code for it.
+**Newsletter due dates (v3.8, 2026-12-03, built the same day it was
+flagged):** the calendar used to only show *that a file was ingested* on a
+date (e.g. "2 documents on Nov 30"), with no visibility into what those
+files actually *say*. The drafting pass already extracted exactly this kind
+of thing (Sheet 3 `Assignments`, the weekly plan's `MY DUE DATES` section) -
+it just never got written anywhere the calendar could read. Fixed by adding
+a third read-only Firebase listener, `academic/weekHighlights/<CHILD>`,
+written by `academic-ingest-ops`'s new `write-week-highlights.js` (called
+from `codex-ingest-prompt.md` step 11, publishing only Track 4's
+**Confirmed** dated items - never "Window only"/"Not stated"). Rendered as
+a gold "Due:" chip, visually distinct from the Ingest/Enrichment file
+chips, with its own "From this week's newsletters" toggle (default on,
+filtered by the same per-child Who toggle as everything else). See
+`academic-ingest-ops/FEATURE-PROCESS-IMPROVEMENTS.md` → "write this week's
+key dates to Firebase" for the full design, open questions (lookahead
+window, stale-record cleanup - deliberately deferred, not blockers), and
+the reserved-but-unused `sourceClass: 'task'/'goal'` values waiting on
+`family-goals-system`.
 
 ## Mobile upload (read before assuming it "just works")
 
