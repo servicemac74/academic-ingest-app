@@ -508,13 +508,28 @@ function logHubError(message){
     }).catch(function(){ /* logging itself failing isn't worth surfacing */ });
   } catch(e){}
 }
+function hubSignInErrorMessage(e){
+  switch(e.code){
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'That password is incorrect for ' + (document.getElementById('hubEmail')?document.getElementById('hubEmail').value:'this email') + ' - try again, or reset it from the Firebase Console.';
+    case 'auth/user-not-found':
+      return 'No hub account exists for that email address.';
+    case 'auth/invalid-email':
+      return 'That is not a valid email address.';
+    case 'auth/too-many-requests':
+      return 'Too many failed attempts - wait a bit before trying again.';
+    default:
+      return e.message;
+  }
+}
 function hubSignIn(){
   var emailEl = document.getElementById('hubEmail'), passEl = document.getElementById('hubPassword');
   var email = emailEl ? emailEl.value : '', pass = passEl ? passEl.value : '';
   if (!email || !pass) { HUB_ERROR = 'Enter both email and password - the email box shows an example, it is not filled in for you.'; render(); return; }
   try{
-    firebase.app('hub').auth().signInWithEmailAndPassword(email, pass).catch(function(e){ HUB_ERROR = e.message; render(); });
-  } catch(e){ HUB_ERROR = e.message; render(); }
+    firebase.app('hub').auth().signInWithEmailAndPassword(email, pass).catch(function(e){ HUB_ERROR = hubSignInErrorMessage(e); render(); });
+  } catch(e){ HUB_ERROR = hubSignInErrorMessage(e); render(); }
 }
 function hubSignOut(){
   try{ firebase.app('hub').auth().signOut(); } catch(e){}
