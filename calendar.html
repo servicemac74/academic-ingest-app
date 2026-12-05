@@ -490,6 +490,24 @@ var _hubConfig = {
   messagingSenderId: "906793134439"
 };
 var _hubUnsubs = [];
+function logHubError(message){
+  // Consolidated error log (added 2026-12-05): writes to the hub's own
+  // `errorLog` collection, same place exchangeAuthTokens and every other
+  // wired app report to. Only reachable once signed in (errorLog's rule is
+  // the same isFamilyMember() check as everything else) - a failed sign-in
+  // attempt itself stays inline in the form below, not centralized here.
+  try{
+    var hubDb = firebase.app('hub').firestore();
+    var user = firebase.app('hub').auth().currentUser;
+    hubDb.collection('errorLog').add({
+      app: 'academic-ingest-app/calendar',
+      message: String(message).slice(0, 500),
+      uid: user ? user.uid : null,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      expireAt: new Date(Date.now() + 30*24*60*60*1000)
+    }).catch(function(){ /* logging itself failing isn't worth surfacing */ });
+  } catch(e){}
+}
 function hubSignIn(){
   var emailEl = document.getElementById('hubEmail'), passEl = document.getElementById('hubPassword');
   var email = emailEl ? emailEl.value : '', pass = passEl ? passEl.value : '';
@@ -507,11 +525,11 @@ function startHubListeners(){
     var hubDb = firebase.app('hub').firestore();
     _hubUnsubs.push(hubDb.collection('goals').where('domain','==','ACAD').onSnapshot(
       function(snap){ HUB_GOALS = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); }); render(); },
-      function(e){ HUB_ERROR = e.message; render(); }
+      function(e){ HUB_ERROR = e.message; logHubError('goals listener: ' + e.message); render(); }
     ));
     _hubUnsubs.push(hubDb.collection('tasks').where('domain','==','ACAD').onSnapshot(
       function(snap){ HUB_TASKS = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); }); render(); },
-      function(e){ HUB_ERROR = e.message; render(); }
+      function(e){ HUB_ERROR = e.message; logHubError('tasks listener: ' + e.message); render(); }
     ));
   } catch(e){ HUB_ERROR = e.message; render(); }
 }
