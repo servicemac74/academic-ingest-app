@@ -511,7 +511,7 @@ function logHubError(message){
 function hubSignIn(){
   var emailEl = document.getElementById('hubEmail'), passEl = document.getElementById('hubPassword');
   var email = emailEl ? emailEl.value : '', pass = passEl ? passEl.value : '';
-  if (!email || !pass) return;
+  if (!email || !pass) { HUB_ERROR = 'Enter both email and password - the email box shows an example, it is not filled in for you.'; render(); return; }
   try{
     firebase.app('hub').auth().signInWithEmailAndPassword(email, pass).catch(function(e){ HUB_ERROR = e.message; render(); });
   } catch(e){ HUB_ERROR = e.message; render(); }
