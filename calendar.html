@@ -67,6 +67,12 @@ button.primary{background:var(--accent); color:var(--accent-ink); border-color:v
 .flag-item{border:1px solid var(--border); border-left:4px solid var(--warn-border,#C9A52B); border-radius:8px; padding:10px; margin-bottom:8px; background:#FFFBEF;}
 .flag-item .file-name{font-size:13px; font-weight:600;}
 .flag-item .file-meta{font-size:12px; color:var(--muted); margin-top:2px;}
+.chip-toggle.goals.on{background:var(--claude-bg); border-color:var(--claude-ink); color:var(--claude-ink);}
+.hub-auth-row{display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px;}
+.hub-auth-row input{font-size:13px; padding:6px 8px; border:1px solid var(--border); border-radius:6px; flex:1; min-width:140px;}
+.hub-goal-item{border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:8px;}
+.hub-task-item{font-size:12px; color:var(--muted); margin:4px 0 0 14px;}
+.hub-status{font-size:10px; font-family:'Courier New',monospace; padding:1px 6px; border-radius:4px; background:var(--claude-bg); color:var(--claude-ink); display:inline-block; margin-left:6px;}
 </style>
 </head>
 <body>
@@ -94,6 +100,18 @@ button.primary{background:var(--accent); color:var(--accent-ink); border-color:v
 // pull-batch.js runs), same two paths index.html already uses/owns. Every
 // file in either source becomes one calendar "event" on its own chosen
 // content date (f.date) - not the upload/pull timestamp.
+//
+// Goals & milestones (added 2026-12-05, Phase 3 of the global-firebase-
+// migration sprint): the toggle below is no longer a placeholder. When
+// checked, it shows a self-contained card with its own optional sign-in to
+// master-task-tracker-01 (the shared hub, a completely separate Firebase
+// project from this app's own) via a second, NAMED Firebase app instance
+// ("hub") - never the default app above, so it can never affect the
+// Realtime Database connection this page already depends on. Read-only,
+// additive only: if you never sign in, this page behaves exactly as before.
+// See APP TEMPLATES/global-firebase-migration/ in the vault for the full
+// architecture and PROGRESS - master-task-tracker-01 build and rollout.md
+// for how this was built and verified.
 // ============================================================================
 var CHILDREN = ['ISAIAH', 'LILY'];
 var CHILD_SHORT = { ISAIAH: 'Isaiah', LILY: 'Lily' };
@@ -134,6 +152,13 @@ var FLAGS = { ISAIAH: [], LILY: [] };
 var SOURCE_CLASS_LABELS = { assignment: 'School due date', task: 'Task', goal: 'Goal' };
 var FLAG_REASON_LABELS = { window: 'Date range given, not confirmed to one day', 'not-stated': 'No date given' };
 
+// HUB_* (Phase 3): state for the optional hub connection only - entirely
+// separate from everything above. Empty/null until someone signs in.
+var HUB_SIGNED_IN_EMAIL = null;
+var HUB_GOALS = [];
+var HUB_TASKS = [];
+var HUB_ERROR = '';
+
 var today = new Date();
 var CAL = {
   year: today.getFullYear(),
@@ -143,7 +168,8 @@ var CAL = {
     children: { ISAIAH: true, LILY: true },
     floors: { ingest: true, enrichment: true },
     dueDates: true,
-    needsDate: true
+    needsDate: true,
+    goals: false
   }
 };
 
@@ -229,7 +255,7 @@ function render(){
   html += '<div class="filter-group"><div class="filter-label">Due dates</div><div class="filter-row">';
   html += '<label class="chip-toggle duedate' + (CAL.filters.dueDates?' on':'') + '"><input type="checkbox" data-filter-duedate ' + (CAL.filters.dueDates?'checked':'') + '>From this week\'s newsletters</label>';
   html += '<label class="chip-toggle duedate' + (CAL.filters.needsDate?' on':'') + '"><input type="checkbox" data-filter-needsdate ' + (CAL.filters.needsDate?'checked':'') + '>Needs a date (unconfirmed)</label>';
-  html += '<label class="chip-toggle disabled" title="Being scoped separately - will tie into Obsidian vault goals and the SharePoint tracker too, see README"><input type="checkbox" disabled>Goals &amp; milestones (coming soon)</label>';
+  html += '<label class="chip-toggle goals' + (CAL.filters.goals?' on':'') + '" title="Reads Goals/Tasks tagged domain=ACAD from the Master Task Tracker hub - separate project, read-only, optional sign-in"><input type="checkbox" data-filter-goals ' + (CAL.filters.goals?'checked':'') + '>Goals &amp; milestones (hub)</label>';
   html += '</div></div>';
   html += '</div>';
 
@@ -238,9 +264,44 @@ function render(){
 
   html += renderDayPanel(byDate);
   html += renderFlagsList();
+  if (CAL.filters.goals) html += renderHubGoalsCard();
 
   main.innerHTML = html;
   wireEvents();
+}
+
+function renderHubGoalsCard(){
+  // Entirely separate from buildEvents()/the day grid above - this never
+  // touches that pipeline, so a hub problem can't affect anything already
+  // working on this page.
+  var html = '<div class="card"><h2>Goals &amp; milestones (ACAD, from the hub)</h2>';
+  if (!HUB_SIGNED_IN_EMAIL){
+    html += '<div class="empty" style="margin-bottom:8px;">Sign in to the Master Task Tracker hub to view these - optional, read-only, separate from everything else on this page.</div>';
+    html += '<div class="hub-auth-row">';
+    html += '<input type="email" id="hubEmail" placeholder="racerz74@e34fm1.com" autocomplete="username">';
+    html += '<input type="password" id="hubPassword" placeholder="Password" autocomplete="current-password">';
+    html += '<button type="button" data-hub-signin>Sign in</button>';
+    html += '</div>';
+    if (HUB_ERROR) html += '<div class="file-meta" style="color:var(--offline-c);">' + esc(HUB_ERROR) + '</div>';
+    html += '</div>';
+    return html;
+  }
+  html += '<div class="hub-auth-row"><span class="file-meta">Signed in as ' + esc(HUB_SIGNED_IN_EMAIL) + '</span><button type="button" data-hub-signout>Sign out</button></div>';
+  if (HUB_ERROR) html += '<div class="file-meta" style="color:var(--offline-c); margin-bottom:8px;">' + esc(HUB_ERROR) + '</div>';
+  if (!HUB_GOALS.length){
+    html += '<div class="empty">No ACAD goals in the hub yet.</div>';
+  } else {
+    HUB_GOALS.forEach(function(g){
+      html += '<div class="hub-goal-item">';
+      html += '<div class="file-name">' + esc(g.name) + '<span class="hub-status">' + esc(g.status||'Unknown') + '</span></div>';
+      HUB_TASKS.filter(function(t){ return t.goalId === g.id; }).forEach(function(t){
+        html += '<div class="hub-task-item">&bull; ' + esc(t.name) + '<span class="hub-status">' + esc(t.status||'Unknown') + '</span></div>';
+      });
+      html += '</div>';
+    });
+  }
+  html += '</div>';
+  return html;
 }
 
 function renderGrid(byDate){
@@ -346,6 +407,9 @@ function wireEvents(){
   main.querySelectorAll('[data-filter-floor]').forEach(function(cb){ cb.onchange = function(){ CAL.filters.floors[cb.getAttribute('data-filter-floor')] = cb.checked; render(); }; });
   main.querySelectorAll('[data-filter-duedate]').forEach(function(cb){ cb.onchange = function(){ CAL.filters.dueDates = cb.checked; render(); }; });
   main.querySelectorAll('[data-filter-needsdate]').forEach(function(cb){ cb.onchange = function(){ CAL.filters.needsDate = cb.checked; render(); }; });
+  main.querySelectorAll('[data-filter-goals]').forEach(function(cb){ cb.onchange = function(){ CAL.filters.goals = cb.checked; render(); }; });
+  main.querySelectorAll('[data-hub-signin]').forEach(function(b){ b.onclick = function(){ hubSignIn(); }; });
+  main.querySelectorAll('[data-hub-signout]').forEach(function(b){ b.onclick = function(){ hubSignOut(); }; });
 }
 
 function shiftMonth(delta){
@@ -412,10 +476,70 @@ function initFirebase(){
   } catch(e){ _setStatus('offline','offline'); }
 }
 
+// ---------------- Hub connection (Phase 3, optional, read-only) ----------------
+// Named secondary Firebase app ("hub") so it never shares state with the
+// default app above - academic-ingest-app's own RTDB connection is untouched
+// no matter what happens here. Config values are not secret (same reasoning
+// as the Firebase client config above and in test-harness.html).
+var _hubConfig = {
+  projectId:         "master-task-tracker-01",
+  appId:             "1:906793134439:web:a93b3171f06e3afde4e7c2",
+  storageBucket:     "master-task-tracker-01.firebasestorage.app",
+  apiKey:            "AIzaSyADluoOThtTH9x49GeTkLniTmKfQWupRBY",
+  authDomain:        "master-task-tracker-01.firebaseapp.com",
+  messagingSenderId: "906793134439"
+};
+var _hubUnsubs = [];
+function hubSignIn(){
+  var emailEl = document.getElementById('hubEmail'), passEl = document.getElementById('hubPassword');
+  var email = emailEl ? emailEl.value : '', pass = passEl ? passEl.value : '';
+  if (!email || !pass) return;
+  try{
+    firebase.app('hub').auth().signInWithEmailAndPassword(email, pass).catch(function(e){ HUB_ERROR = e.message; render(); });
+  } catch(e){ HUB_ERROR = e.message; render(); }
+}
+function hubSignOut(){
+  try{ firebase.app('hub').auth().signOut(); } catch(e){}
+}
+function startHubListeners(){
+  stopHubListeners();
+  try{
+    var hubDb = firebase.app('hub').firestore();
+    _hubUnsubs.push(hubDb.collection('goals').where('domain','==','ACAD').onSnapshot(
+      function(snap){ HUB_GOALS = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); }); render(); },
+      function(e){ HUB_ERROR = e.message; render(); }
+    ));
+    _hubUnsubs.push(hubDb.collection('tasks').where('domain','==','ACAD').onSnapshot(
+      function(snap){ HUB_TASKS = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); }); render(); },
+      function(e){ HUB_ERROR = e.message; render(); }
+    ));
+  } catch(e){ HUB_ERROR = e.message; render(); }
+}
+function stopHubListeners(){
+  _hubUnsubs.forEach(function(u){ try{ u(); }catch(e){} });
+  _hubUnsubs = [];
+  HUB_GOALS = []; HUB_TASKS = [];
+}
+function initHub(){
+  try{
+    if (typeof firebase==='undefined' || !firebase.initializeApp) return;
+    var hubApp = firebase.initializeApp(_hubConfig, 'hub');
+    hubApp.auth().onAuthStateChanged(function(user){
+      HUB_SIGNED_IN_EMAIL = user ? user.email : null;
+      HUB_ERROR = '';
+      if (user) startHubListeners(); else stopHubListeners();
+      render();
+    });
+  } catch(e){ /* hub is optional - the rest of this page works fine without it */ }
+}
+
 render();
-if (document.readyState==='loading') document.addEventListener('DOMContentLoaded', initFirebase); else setTimeout(initFirebase,100);
+if (document.readyState==='loading') document.addEventListener('DOMContentLoaded', function(){ initFirebase(); initHub(); });
+else setTimeout(function(){ initFirebase(); initHub(); },100);
 </script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 </body>
 </html>
