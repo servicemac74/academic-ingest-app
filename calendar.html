@@ -104,11 +104,17 @@ button.primary{background:var(--accent); color:var(--accent-ink); border-color:v
 // Goals & milestones (added 2026-12-05, Phase 3 of the global-firebase-
 // migration sprint): the toggle below is no longer a placeholder. When
 // checked, it shows a self-contained card with its own optional sign-in to
-// master-task-tracker-01 (the shared hub, a completely separate Firebase
-// project from this app's own) via a second, NAMED Firebase app instance
-// ("hub") - never the default app above, so it can never affect the
-// Realtime Database connection this page already depends on. Read-only,
-// additive only: if you never sign in, this page behaves exactly as before.
+// master-task-tracker-01 (a completely separate Firebase project from this
+// app's own) via a second, NAMED Firebase app instance ("hub") - never the
+// default app above, so it can never affect the Realtime Database
+// connection this page already depends on. Read-only, additive only: if
+// you never sign in, this page behaves exactly as before.
+// Re-pointed 2026-12-08: originally read master-task-tracker-01's normalized
+// `goals`/`tasks` collections, which turned out to belong to a project
+// tracker built by mistake and slated for decommission. Now reads the real,
+// live-synced MCD-Tasks-Collection-01 collection in that same project
+// instead (Domain=='ACAD' + SubTaskName=='goal'), confirmed live against
+// real data - no auth/rules changes needed, same project, same rule.
 // See APP TEMPLATES/global-firebase-migration/ in the vault for the full
 // architecture and PROGRESS - master-task-tracker-01 build and rollout.md
 // for how this was built and verified.
@@ -156,7 +162,6 @@ var FLAG_REASON_LABELS = { window: 'Date range given, not confirmed to one day',
 // separate from everything above. Empty/null until someone signs in.
 var HUB_SIGNED_IN_EMAIL = null;
 var HUB_GOALS = [];
-var HUB_TASKS = [];
 var HUB_ERROR = '';
 
 var today = new Date();
@@ -255,7 +260,7 @@ function render(){
   html += '<div class="filter-group"><div class="filter-label">Due dates</div><div class="filter-row">';
   html += '<label class="chip-toggle duedate' + (CAL.filters.dueDates?' on':'') + '"><input type="checkbox" data-filter-duedate ' + (CAL.filters.dueDates?'checked':'') + '>From this week\'s newsletters</label>';
   html += '<label class="chip-toggle duedate' + (CAL.filters.needsDate?' on':'') + '"><input type="checkbox" data-filter-needsdate ' + (CAL.filters.needsDate?'checked':'') + '>Needs a date (unconfirmed)</label>';
-  html += '<label class="chip-toggle goals' + (CAL.filters.goals?' on':'') + '" title="Reads Goals/Tasks tagged domain=ACAD from the Master Task Tracker hub - separate project, read-only, optional sign-in"><input type="checkbox" data-filter-goals ' + (CAL.filters.goals?'checked':'') + '>Goals &amp; milestones (hub)</label>';
+  html += '<label class="chip-toggle goals' + (CAL.filters.goals?' on':'') + '" title="Reads ACAD goal rows from MCD-Tasks-Collection-01 in the Master Task Tracker hub - separate project, read-only, optional sign-in"><input type="checkbox" data-filter-goals ' + (CAL.filters.goals?'checked':'') + '>Goals &amp; milestones (hub)</label>';
   html += '</div></div>';
   html += '</div>';
 
@@ -291,12 +296,11 @@ function renderHubGoalsCard(){
   if (!HUB_GOALS.length){
     html += '<div class="empty">No ACAD goals in the hub yet.</div>';
   } else {
+    // Flat list only - MCD-Tasks-Collection-01 has no confirmed field
+    // linking a subtask row back to a parent goal, so no nesting here.
     HUB_GOALS.forEach(function(g){
       html += '<div class="hub-goal-item">';
-      html += '<div class="file-name">' + esc(g.name) + '<span class="hub-status">' + esc(g.status||'Unknown') + '</span></div>';
-      HUB_TASKS.filter(function(t){ return t.goalId === g.id; }).forEach(function(t){
-        html += '<div class="hub-task-item">&bull; ' + esc(t.name) + '<span class="hub-status">' + esc(t.status||'Unknown') + '</span></div>';
-      });
+      html += '<div class="file-name">' + esc(g.Title) + '<span class="hub-status">' + esc(g.GoalStatus||'Unknown') + '</span></div>';
       html += '</div>';
     });
   }
@@ -535,23 +539,28 @@ function hubSignOut(){
   try{ firebase.app('hub').auth().signOut(); } catch(e){}
 }
 function startHubListeners(){
+  // Re-pointed 2026-12-08: the old `goals`/`tasks` collections belonged to
+  // the normalized master-task-tracker-01 hub that was built by mistake and
+  // is slated for decommission. The real, live-synced tracker is the flat
+  // MCD-Tasks-Collection-01 collection (same project), where row type is
+  // carried in SubTaskName. Confirmed live: `Domain=='ACAD'` (capital D) +
+  // `SubTaskName=='goal'` (lowercase) matches real ACAD goal rows today.
+  // No confirmed field links a subtask row back to its parent goal yet, so
+  // there is no subtask nesting here - just the flat goal list.
   stopHubListeners();
   try{
     var hubDb = firebase.app('hub').firestore();
-    _hubUnsubs.push(hubDb.collection('goals').where('domain','==','ACAD').onSnapshot(
+    _hubUnsubs.push(hubDb.collection('MCD-Tasks-Collection-01')
+      .where('Domain','==','ACAD').where('SubTaskName','==','goal').onSnapshot(
       function(snap){ HUB_GOALS = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); }); render(); },
       function(e){ HUB_ERROR = e.message; logHubError('goals listener: ' + e.message); render(); }
-    ));
-    _hubUnsubs.push(hubDb.collection('tasks').where('domain','==','ACAD').onSnapshot(
-      function(snap){ HUB_TASKS = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); }); render(); },
-      function(e){ HUB_ERROR = e.message; logHubError('tasks listener: ' + e.message); render(); }
     ));
   } catch(e){ HUB_ERROR = e.message; render(); }
 }
 function stopHubListeners(){
   _hubUnsubs.forEach(function(u){ try{ u(); }catch(e){} });
   _hubUnsubs = [];
-  HUB_GOALS = []; HUB_TASKS = [];
+  HUB_GOALS = [];
 }
 function initHub(){
   try{
