@@ -116,3 +116,16 @@ to find it.
 - `gh` CLI is installed and authenticated (account `servicemac74`).
 - `firebase` CLI (firebase-tools) is installed and logged in to the
   account that owns the `academic-ingest-app` Firebase project.
+
+## Hosting (see README.md for the full history)
+
+As of 2026-12-06 this app is hosted at both `academic-ingest-app.web.app`
+(Firebase Hosting, now the official platform - `firebase deploy --only
+hosting --project academic-ingest-app` after any code change) and
+`servicemac74.github.io/academic-ingest-app` (GitHub Pages, kept live at
+Chris's request during the migration, auto-redeploys from `git push`).
+The AGENTS.md/README.md pair from before this change is archived
+unchanged, in this same folder, at
+`AGENTS.archived-pre-firebase-hosting-2026-12-06.md` /
+`README.archived-pre-firebase-hosting-2026-12-06.md` - don't follow it
+for hosting; it describes a phase that has ended.

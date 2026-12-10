@@ -64,7 +64,7 @@ need to work on the app itself.
   real technical timestamp). This exists because the first real upload
   landed named for the *upload* day, not the newsletter's own date -
   Chris wants to choose it himself instead.
-- **Hosting is GitHub Pages.**
+- **Hosting moved from GitHub-Pages-only to GitHub Pages + Firebase Hosting on 2026-12-06** — see **Hosting** below for the full history and the current official deploy target.
 
 ## Access control (read this before touching Firebase rules)
 
@@ -132,6 +132,46 @@ version of this sequence.)
 (An earlier version of this list had Google Sign-In and UID-restricted
 rules as steps 4-6; that approach was built, then deliberately reverted
 same day - see **Access control** above for why, before redoing it.)
+
+## Hosting
+
+**History:** from this app's creation through 2026-12-06, this app (both
+`index.html` and `calendar.html`) was hosted exclusively on GitHub Pages
+at `https://servicemac74.github.io/academic-ingest-app/`, and every doc
+in this repo documented that as the only hosting path. On 2026-12-06, as
+part of a fleet-wide move off GitHub Pages (Chris's call - one unified
+hosting system, and getting away from needing public repos just to run
+Pages), this app was also deployed to Firebase Hosting at
+`https://academic-ingest-app.web.app`. Chris then asked to keep GitHub
+Pages live rather than fully cut over, so as of this writing both URLs
+serve the app in parallel.
+
+The README/AGENTS.md pair that documented the GitHub-Pages-only era is
+preserved unchanged, in this same folder, at
+`README.archived-pre-firebase-hosting-2026-12-06.md` /
+`AGENTS.archived-pre-firebase-hosting-2026-12-06.md`, for reference only.
+**This file and `AGENTS.md` are the current, official instructions** -
+don't follow the archived copies for anything hosting-related; they
+describe a phase that has ended.
+
+**Current state, going forward:**
+- **Firebase Hosting (`https://academic-ingest-app.web.app`) is the
+  official live platform.** Every code change (to `index.html` or
+  `calendar.html`) should be deployed here:
+  `firebase deploy --only hosting --project academic-ingest-app` from
+  this checkout. Treat this as a required step, not optional - one
+  command deploys both files.
+- **GitHub Pages is decommissioned (2026-12-09).** Its source branch was
+  switched from `main` to a new orphan branch, `gh-pages-decommissioned`,
+  holding only a static notice page with no links or technical details -
+  so `https://servicemac74.github.io/academic-ingest-app/` no longer
+  serves the real app or points anywhere toward where it now lives.
+  `main` is untouched and remains the branch Firebase Hosting deploys
+  from. Do not repoint Pages back to `main` or otherwise revive it
+  without checking with Chris first.
+- See `APP TEMPLATES/family-web-app/TEMPLATE_PROCESS.md` in the vault for
+  the dual-hosting process shared across the fleet, including the full
+  registry of every app's URLs.
 
 ## What this app does and doesn't do
 

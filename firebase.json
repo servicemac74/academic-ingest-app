@@ -4,5 +4,20 @@
   },
   "storage": {
     "rules": "storage.rules"
+  },
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      ".firebaserc",
+      "**/.*",
+      "**/node_modules/**",
+      "AGENTS.md",
+      "README.md",
+      "AGENTS.archived-pre-firebase-hosting-2026-12-06.md",
+      "README.archived-pre-firebase-hosting-2026-12-06.md",
+      "database.rules.json",
+      "storage.rules"
+    ]
   }
 }
