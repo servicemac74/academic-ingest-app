@@ -173,6 +173,44 @@ describe a phase that has ended.
   the dual-hosting process shared across the fleet, including the full
   registry of every app's URLs.
 
+## PWA install — icon, manifest, title (2026-12-18, Chris's request)
+
+Previously this app had no `manifest.json`, no icon links, and no
+`apple-mobile-web-app-title` at all — "Add to Home Screen" on iPhone
+fell back to a generic letter-tile icon and the raw `<title>` text.
+Added as part of a fleet-wide pass adding proper installable-PWA
+branding to every family app that didn't already have it (missionbudget01
+already had this and only needed a title/caching fix; this app, the
+meal-plan-dashboard, missiongotc-redhelm, and the McMCD tracker dashboard
+all got it fresh):
+
+- **New icon** (`icons/icon-192.png`, `icons/icon-512.png`): the
+  original uploaded artwork (a red background, a yellow open-book icon,
+  and the word "Acad" in white/black-outline bubble text) edited to read
+  **"McAcad"** instead, then padded to a ~70%-content safe zone
+  (uniformly centered on the 1024×1024 canvas) so Android's
+  maskable-icon cropping doesn't clip it. The text edit is a Comic Sans
+  Bold approximation of the original art's bubble font (same approach
+  used for missionbudget01's "McBudget" icon) — close enough to sign off
+  on, not a true regeneration from the original image tool.
+- **`manifest.json`** (new file): `name` "McAcad - Academic Ingest",
+  `short_name` "McAcad", `theme_color`/`background_color` `#15201C`
+  (this app's own `--ink` CSS variable, so the install splash/status bar
+  matches the app's actual look rather than the icon artwork's red).
+- **`index.html`** `<head>`: `<title>` → "McAcad - Academic Ingest",
+  plus `apple-mobile-web-app-title` ("McAcad"), `apple-touch-icon`,
+  `theme-color`, and Open Graph tags (`og:title`/`og:image`/`og:url`
+  pointing at the real Firebase Hosting URL) for correct link-preview
+  behavior, same reasoning as missionbudget01's title/OG fix.
+- **`firebase.json`**: added the same `Cache-Control: no-cache,
+  max-age=0, must-revalidate` header on `/` and `/index.html` that
+  missionbudget01 needed, applied here proactively so a future deploy
+  doesn't appear to lag behind a cached copy for up to an hour.
+
+Not yet confirmed on a real iPhone — verified locally (manifest valid,
+both icon sizes load, all tags read correctly) and live via `curl`
+after deploy, not via an actual "Add to Home Screen" test on-device.
+
 ## What this app does and doesn't do
 
 **Does:**
